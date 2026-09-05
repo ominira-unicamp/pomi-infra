@@ -13,6 +13,17 @@ Logs, métricas e traces devem usar as mesmas dimensões:
 Os ambientes ficam na mesma organização e nos mesmos streams por sinal. O
 ambiente é filtrado por atributo, evitando um stream para cada ambiente.
 
+## Dashboards versionados
+
+Os dashboards são mantidos em `dashboards/` e aplicados de forma idempotente
+pela role `observability_dashboards`. Eles não contêm segredos e usam somente
+o endpoint privado do OpenObserve no host. Os painéis agrupam as séries por
+ambiente para que `homolog` e o futuro `develop` apareçam automaticamente.
+
+```bash
+make observability-dashboards TARGET_ENV=homolog
+```
+
 ## Alertas recomendados no OpenObserve
 
 Configure alertas para:

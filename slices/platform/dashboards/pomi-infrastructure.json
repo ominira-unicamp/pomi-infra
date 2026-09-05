@@ -1,0 +1,109 @@
+{
+  "version": 5,
+  "title": "POMI — Infraestrutura",
+  "description": "Recursos do host Lightsail e dos contêineres monitorados.",
+  "role": "",
+  "tabs": [
+    {
+      "tabId": "default",
+      "name": "Infraestrutura",
+      "panels": [
+        {
+          "id": "infra-cpu",
+          "type": "line",
+          "title": "CPU utilizada",
+          "description": "Uso de CPU do host por ambiente.",
+          "config": { "show_legends": true, "legends_position": "bottom", "unit": "percent-1" },
+          "queryType": "promql",
+          "queries": [{ "query": "sum by (deployment_environment_name) (irate(system_cpu_time{state=~\"user|system\"}[5m]))", "vrlFunctionQuery": "", "customQuery": true, "fields": { "stream": "system_cpu_time", "stream_type": "metrics", "x": [], "y": [], "z": [], "breakdown": [], "filter": { "filterType": "group", "logicalOperator": "AND", "conditions": [] } }, "config": { "promql_legend": "{deployment_environment_name}", "layer_type": "scatter", "weight_fixed": 1, "limit": 0, "min": 0, "max": 100 } }],
+          "layout": { "x": 0, "y": 0, "w": 24, "h": 7, "i": 1 }
+        },
+        {
+          "id": "infra-memory",
+          "type": "line",
+          "title": "Memória usada",
+          "description": "Memória do host por ambiente.",
+          "config": { "show_legends": true, "legends_position": "bottom", "unit": "bytes" },
+          "queryType": "promql",
+          "queries": [{ "query": "system_memory_usage{state=\"used\"}", "vrlFunctionQuery": "", "customQuery": true, "fields": { "stream": "system_memory_usage", "stream_type": "metrics", "x": [], "y": [], "z": [], "breakdown": [], "filter": { "filterType": "group", "logicalOperator": "AND", "conditions": [] } }, "config": { "promql_legend": "{deployment_environment_name}", "layer_type": "scatter", "weight_fixed": 1, "limit": 0, "min": 0, "max": 100 } }],
+          "layout": { "x": 24, "y": 0, "w": 24, "h": 7, "i": 2 }
+        },
+        {
+          "id": "infra-load",
+          "type": "line",
+          "title": "Load average (1 minuto)",
+          "description": "Carga média do host.",
+          "config": { "show_legends": true, "legends_position": "bottom", "unit": "numbers" },
+          "queryType": "promql",
+          "queries": [{ "query": "system_cpu_load_average_1m", "vrlFunctionQuery": "", "customQuery": true, "fields": { "stream": "system_cpu_load_average_1m", "stream_type": "metrics", "x": [], "y": [], "z": [], "breakdown": [], "filter": { "filterType": "group", "logicalOperator": "AND", "conditions": [] } }, "config": { "promql_legend": "{deployment_environment_name}", "layer_type": "scatter", "weight_fixed": 1, "limit": 0, "min": 0, "max": 100 } }],
+          "layout": { "x": 0, "y": 7, "w": 24, "h": 7, "i": 3 }
+        },
+        {
+          "id": "infra-filesystem",
+          "type": "line",
+          "title": "Uso do filesystem",
+          "description": "Bytes usados por mountpoint.",
+          "config": { "show_legends": true, "legends_position": "bottom", "unit": "bytes" },
+          "queryType": "promql",
+          "queries": [{ "query": "system_filesystem_usage{state=\"used\"}", "vrlFunctionQuery": "", "customQuery": true, "fields": { "stream": "system_filesystem_usage", "stream_type": "metrics", "x": [], "y": [], "z": [], "breakdown": [], "filter": { "filterType": "group", "logicalOperator": "AND", "conditions": [] } }, "config": { "promql_legend": "{deployment_environment_name} / {mountpoint}", "layer_type": "scatter", "weight_fixed": 1, "limit": 0, "min": 0, "max": 100 } }],
+          "layout": { "x": 24, "y": 7, "w": 24, "h": 7, "i": 4 }
+        },
+        {
+          "id": "infra-network-errors",
+          "type": "line",
+          "title": "Erros de rede",
+          "description": "Erros de rede acumulados pelo host.",
+          "config": { "show_legends": true, "legends_position": "bottom", "unit": "numbers" },
+          "queryType": "promql",
+          "queries": [{ "query": "sum by (deployment_environment_name, direction) (rate(system_network_errors[5m]))", "vrlFunctionQuery": "", "customQuery": true, "fields": { "stream": "system_network_errors", "stream_type": "metrics", "x": [], "y": [], "z": [], "breakdown": [], "filter": { "filterType": "group", "logicalOperator": "AND", "conditions": [] } }, "config": { "promql_legend": "{deployment_environment_name} / {direction}", "layer_type": "scatter", "weight_fixed": 1, "limit": 0, "min": 0, "max": 100 } }],
+          "layout": { "x": 0, "y": 14, "w": 24, "h": 7, "i": 5 }
+        },
+        {
+          "id": "infra-processes",
+          "type": "line",
+          "title": "Processos do host",
+          "description": "Quantidade de processos por estado.",
+          "config": { "show_legends": true, "legends_position": "bottom", "unit": "numbers" },
+          "queryType": "promql",
+          "queries": [{ "query": "system_processes_count", "vrlFunctionQuery": "", "customQuery": true, "fields": { "stream": "system_processes_count", "stream_type": "metrics", "x": [], "y": [], "z": [], "breakdown": [], "filter": { "filterType": "group", "logicalOperator": "AND", "conditions": [] } }, "config": { "promql_legend": "{deployment_environment_name} / {status}", "layer_type": "scatter", "weight_fixed": 1, "limit": 0, "min": 0, "max": 100 } }],
+          "layout": { "x": 24, "y": 14, "w": 24, "h": 7, "i": 6 }
+        },
+        {
+          "id": "infra-container-cpu",
+          "type": "line",
+          "title": "CPU por contêiner",
+          "description": "Uso instantâneo de CPU dos contêineres Docker, calculado a partir do contador cumulativo.",
+          "config": { "show_legends": true, "legends_position": "bottom", "unit": "percent" },
+          "queryType": "promql",
+          "queries": [{ "query": "100 * sum by (deployment_environment_name, container_name) (rate(container_cpu_usage_total[5m])) / 1000000000", "vrlFunctionQuery": "", "customQuery": true, "fields": { "stream": "container_cpu_usage_total", "stream_type": "metrics", "x": [], "y": [], "z": [], "breakdown": [], "filter": { "filterType": "group", "logicalOperator": "AND", "conditions": [] } }, "config": { "promql_legend": "{deployment_environment_name} / {container_name}", "layer_type": "scatter", "weight_fixed": 1, "limit": 0, "min": 0, "max": 100 } }],
+          "layout": { "x": 0, "y": 21, "w": 24, "h": 7, "i": 7 }
+        },
+        {
+          "id": "infra-container-memory",
+          "type": "line",
+          "title": "Memória por contêiner",
+          "description": "Memória utilizada em bytes por contêiner.",
+          "config": { "show_legends": true, "legends_position": "bottom", "unit": "bytes" },
+          "queryType": "promql",
+          "queries": [{ "query": "max by (deployment_environment_name, container_name) (container_memory_usage_total)", "vrlFunctionQuery": "", "customQuery": true, "fields": { "stream": "container_memory_usage_total", "stream_type": "metrics", "x": [], "y": [], "z": [], "breakdown": [], "filter": { "filterType": "group", "logicalOperator": "AND", "conditions": [] } }, "config": { "promql_legend": "{deployment_environment_name} / {container_name}", "layer_type": "scatter", "weight_fixed": 1, "limit": 0, "min": 0, "max": 100 } }],
+          "layout": { "x": 24, "y": 21, "w": 24, "h": 7, "i": 8 }
+        },
+        {
+          "id": "infra-container-network",
+          "type": "line",
+          "title": "Rede por contêiner",
+          "description": "Bytes recebidos e transmitidos pelos contêineres.",
+          "config": { "show_legends": true, "legends_position": "bottom", "unit": "bytes" },
+          "queryType": "promql",
+          "queries": [
+            { "query": "sum by (container_name) (rate(container_network_io_usage_rx_bytes[5m]))", "vrlFunctionQuery": "", "customQuery": true, "fields": { "stream": "container_network_io_usage_rx_bytes", "stream_type": "metrics", "x": [], "y": [], "z": [], "breakdown": [], "filter": { "filterType": "group", "logicalOperator": "AND", "conditions": [] } }, "config": { "promql_legend": "RX / {container_name}", "layer_type": "scatter", "weight_fixed": 1, "limit": 0, "min": 0, "max": 100 } },
+            { "query": "sum by (container_name) (rate(container_network_io_usage_tx_bytes[5m]))", "vrlFunctionQuery": "", "customQuery": true, "fields": { "stream": "container_network_io_usage_tx_bytes", "stream_type": "metrics", "x": [], "y": [], "z": [], "breakdown": [], "filter": { "filterType": "group", "logicalOperator": "AND", "conditions": [] } }, "config": { "promql_legend": "TX / {container_name}", "layer_type": "scatter", "weight_fixed": 1, "limit": 0, "min": 0, "max": 100 } }
+          ],
+          "layout": { "x": 0, "y": 28, "w": 48, "h": 7, "i": 9 }
+        }
+      ]
+    }
+  ],
+  "variables": { "list": [], "showDynamicFilters": true },
+  "defaultDatetimeDuration": { "type": "relative", "relativeTimePeriod": "6h" }
+}

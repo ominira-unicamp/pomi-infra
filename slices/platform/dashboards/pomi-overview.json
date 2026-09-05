@@ -1,0 +1,106 @@
+{
+  "version": 5,
+  "title": "POMI — Visão geral",
+  "description": "Disponibilidade, tráfego, latência e erros por serviço e ambiente.",
+  "role": "",
+  "tabs": [
+    {
+      "tabId": "default",
+      "name": "Visão geral",
+      "panels": [
+        {
+          "id": "overview-availability",
+          "type": "line",
+          "title": "Disponibilidade por serviço",
+          "description": "O processo reporta 1 enquanto está ativo.",
+          "config": { "show_legends": true, "legends_position": "bottom", "unit": "percent-1" },
+          "queryType": "promql",
+          "queries": [
+            {
+              "query": "pomi_up",
+              "vrlFunctionQuery": "",
+              "customQuery": true,
+              "fields": { "stream": "pomi_up", "stream_type": "metrics", "x": [], "y": [], "z": [], "breakdown": [], "filter": { "filterType": "group", "logicalOperator": "AND", "conditions": [] } },
+              "config": { "promql_legend": "{deployment_environment_name} / {service_name}", "layer_type": "scatter", "weight_fixed": 1, "limit": 0, "min": 0, "max": 100 }
+            }
+          ],
+          "layout": { "x": 0, "y": 0, "w": 24, "h": 7, "i": 1 }
+        },
+        {
+          "id": "overview-request-rate",
+          "type": "line",
+          "title": "Taxa de requisições HTTP",
+          "description": "Requisições por segundo nas APIs.",
+          "config": { "show_legends": true, "legends_position": "bottom", "unit": "numbers" },
+          "queryType": "promql",
+          "queries": [
+            {
+              "query": "sum by (deployment_environment_name, service_name) (rate(pomi_http_requests_total[5m]))",
+              "vrlFunctionQuery": "",
+              "customQuery": true,
+              "fields": { "stream": "pomi_http_requests_total", "stream_type": "metrics", "x": [], "y": [], "z": [], "breakdown": [], "filter": { "filterType": "group", "logicalOperator": "AND", "conditions": [] } },
+              "config": { "promql_legend": "{deployment_environment_name} / {service_name}", "layer_type": "scatter", "weight_fixed": 1, "limit": 0, "min": 0, "max": 100 }
+            }
+          ],
+          "layout": { "x": 24, "y": 0, "w": 24, "h": 7, "i": 2 }
+        },
+        {
+          "id": "overview-error-rate",
+          "type": "line",
+          "title": "Taxa de respostas HTTP 5xx",
+          "description": "Erros de servidor por segundo.",
+          "config": { "show_legends": true, "legends_position": "bottom", "unit": "numbers" },
+          "queryType": "promql",
+          "queries": [
+            {
+              "query": "sum by (deployment_environment_name, service_name) (rate(pomi_http_requests_total{http_response_status_code=~\"5..\"}[5m]))",
+              "vrlFunctionQuery": "",
+              "customQuery": true,
+              "fields": { "stream": "pomi_http_requests_total", "stream_type": "metrics", "x": [], "y": [], "z": [], "breakdown": [], "filter": { "filterType": "group", "logicalOperator": "AND", "conditions": [] } },
+              "config": { "promql_legend": "{deployment_environment_name} / {service_name}", "layer_type": "scatter", "weight_fixed": 1, "limit": 0, "min": 0, "max": 100 }
+            }
+          ],
+          "layout": { "x": 0, "y": 7, "w": 24, "h": 7, "i": 3 }
+        },
+        {
+          "id": "overview-p95-latency",
+          "type": "line",
+          "title": "Latência HTTP p95",
+          "description": "Percentil 95 da duração das requisições.",
+          "config": { "show_legends": true, "legends_position": "bottom", "unit": "milliseconds" },
+          "queryType": "promql",
+          "queries": [
+            {
+              "query": "histogram_quantile(0.95, sum by (le, deployment_environment_name, service_name) (rate(pomi_http_request_duration_ms_bucket[5m])))",
+              "vrlFunctionQuery": "",
+              "customQuery": true,
+              "fields": { "stream": "pomi_http_request_duration_ms_bucket", "stream_type": "metrics", "x": [], "y": [], "z": [], "breakdown": [], "filter": { "filterType": "group", "logicalOperator": "AND", "conditions": [] } },
+              "config": { "promql_legend": "{deployment_environment_name} / {service_name}", "layer_type": "scatter", "weight_fixed": 1, "limit": 0, "min": 0, "max": 100 }
+            }
+          ],
+          "layout": { "x": 24, "y": 7, "w": 24, "h": 7, "i": 4 }
+        },
+        {
+          "id": "overview-recent-errors",
+          "type": "table",
+          "title": "Erros recentes dos contêineres",
+          "description": "Exclui health/readiness e a própria infraestrutura de observabilidade.",
+          "config": { "show_legends": false, "decimals": 0 },
+          "queryType": "sql",
+          "queries": [
+            {
+              "query": "SELECT _timestamp, environment, container_name, event, route, trace_id, msg FROM \"pomi_container_logs\" WHERE level IN ('50', 'error', 'ERROR', 'fatal') AND COALESCE(route, '') NOT IN ('/health', '/ready', '/readiness') AND (container_name IS NULL OR container_name NOT IN ('pomi-openobserve', 'pomi-vector', 'pomi-otel-collector')) ORDER BY _timestamp DESC LIMIT 100",
+              "vrlFunctionQuery": "",
+              "customQuery": true,
+              "fields": { "stream": "pomi_container_logs", "stream_type": "logs", "x": [{ "label": "Timestamp", "alias": "_timestamp", "column": "_timestamp", "color": null }, { "label": "Ambiente", "alias": "environment", "column": "environment", "color": null }, { "label": "Container", "alias": "container_name", "column": "container_name", "color": null }, { "label": "Evento", "alias": "event", "column": "event", "color": null }, { "label": "Rota", "alias": "route", "column": "route", "color": null }, { "label": "Trace ID", "alias": "trace_id", "column": "trace_id", "color": null }, { "label": "Mensagem", "alias": "msg", "column": "msg", "color": null }], "y": [], "z": [], "breakdown": [], "filter": { "filterType": "group", "logicalOperator": "AND", "conditions": [] } },
+              "config": { "promql_legend": "", "layer_type": "scatter", "weight_fixed": 1, "limit": 100, "min": 0, "max": 100 }
+            }
+          ],
+          "layout": { "x": 0, "y": 14, "w": 48, "h": 12, "i": 5 }
+        }
+      ]
+    }
+  ],
+  "variables": { "list": [], "showDynamicFilters": true },
+  "defaultDatetimeDuration": { "type": "relative", "relativeTimePeriod": "24h" }
+}

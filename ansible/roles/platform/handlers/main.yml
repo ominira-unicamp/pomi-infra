@@ -33,6 +33,22 @@
     wait_timeout: 60
   listen: Reconciliar Caddy
 
+- name: Descobrir o OpenTelemetry Collector legado
+  community.docker.docker_container_info:
+    name: pomi-otel-collector
+  register: pomi_otel_collector_info
+  listen: Reconciliar Caddy
+
+- name: Remover o OpenTelemetry Collector que não é gerenciado pelo Compose
+  community.docker.docker_container:
+    name: pomi-otel-collector
+    state: absent
+    force_kill: true
+  when:
+    - pomi_otel_collector_info.exists
+    - pomi_otel_collector_info.container.Config.Labels['com.docker.compose.project'] | default('') != 'pomi-platform'
+  listen: Reconciliar Caddy
+
 - name: Subir a plataforma e observabilidade pelo Compose
   community.docker.docker_compose_v2:
     project_src: "{{ pomi_compose_dir }}"

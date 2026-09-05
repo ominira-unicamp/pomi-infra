@@ -1,0 +1,49 @@
+---
+- name: Validar a raiz do repositório de infraestrutura
+  ansible.builtin.assert:
+    that:
+      - pomi_infra_root is defined
+      - pomi_infra_root | length > 0
+    fail_msg: Informe pomi_infra_root com o caminho local do checkout pomi-infra.
+
+- name: Criar diretório dos dashboards versionados
+  ansible.builtin.file:
+    path: "{{ pomi_observability_dashboard_dir }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0750"
+
+- name: Criar diretório de scripts operacionais
+  ansible.builtin.file:
+    path: "{{ pomi_observability_dashboard_script_path | dirname }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0750"
+
+- name: Instalar definições versionadas dos dashboards
+  ansible.builtin.copy:
+    src: "{{ item }}"
+    dest: "{{ pomi_observability_dashboard_dir }}/{{ item | basename }}"
+    owner: root
+    group: root
+    mode: "0640"
+  with_fileglob:
+    - "{{ pomi_observability_dashboard_source }}/*.json"
+
+- name: Instalar reconciliador dos dashboards
+  ansible.builtin.copy:
+    src: "{{ pomi_observability_dashboard_script_source }}"
+    dest: "{{ pomi_observability_dashboard_script_path }}"
+    owner: root
+    group: root
+    mode: "0750"
+
+- name: Reconciliar dashboards no OpenObserve privado
+  ansible.builtin.command:
+    argv:
+      - "{{ pomi_observability_dashboard_script_path }}"
+      - "{{ pomi_observability_dashboard_dir }}"
+  register: pomi_observability_dashboard_apply
+  changed_when: "'created' in pomi_observability_dashboard_apply.stdout or 'updated' in pomi_observability_dashboard_apply.stdout"

@@ -53,6 +53,24 @@ A injection executa `pomi-injection watch` no container
 `/opt/pomi/injection-data`. Os logs usam o OpenObserve configurado para o POMI, mas
 com `OPENOBSERVE_STREAM=pomi-injection-logs`.
 
+Solicitações manuais são persistidas no PostgreSQL e processadas pelo mesmo
+worker agendado. Para enfileirar uma injection, execute no container:
+
+```bash
+docker exec pomi-injection-test \
+  node --import @pomi/api-core/telemetry/bootstrap \
+  packages/injection/dist/src/cli.js request academic-data all
+```
+
+Para solicitar um ciclo imediato do notifier:
+
+```bash
+docker exec pomi-notifier-test node packages/notifier/dist/src/cli.js request
+```
+
+Os comandos retornam o ID do job, consultável com `job-status <id>` no CLI
+correspondente.
+
 ## Acesso local ao PostgreSQL
 
 Com o ambiente POMI em execução, abra um túnel SSH sem publicar a porta do

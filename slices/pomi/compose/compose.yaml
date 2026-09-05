@@ -194,6 +194,7 @@ services:
       retries: 6
     networks:
       - internal
+      - edge
 
   notifier:
     profiles:
@@ -217,6 +218,7 @@ services:
       retries: 6
     networks:
       - internal
+      - edge
 
 networks:
   edge:

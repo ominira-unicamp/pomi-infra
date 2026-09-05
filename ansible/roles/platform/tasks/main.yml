@@ -57,6 +57,16 @@
     mode: "0644"
   notify: Reconciliar Caddy
 
+- name: Instalar configuração do OpenTelemetry Collector
+  ansible.builtin.template:
+    src: "{{ pomi_platform_otel_collector_config_source }}"
+    dest: "{{ pomi_root }}/otel-collector-config.yaml"
+    owner: root
+    group: root
+    mode: "0600"
+  no_log: true
+  notify: Reconciliar Caddy
+
 - name: Renderizar credenciais do OpenObserve
   ansible.builtin.template:
     src: "{{ pomi_platform_openobserve_env_source }}"

@@ -1,0 +1,56 @@
+{
+  "version": 5,
+  "title": "POMI — Jobs e diagnóstico",
+  "description": "Execuções, falhas e rastros de injection e notifier.",
+  "role": "",
+  "tabs": [
+    {
+      "tabId": "default",
+      "name": "Jobs e diagnóstico",
+      "panels": [
+        {
+          "id": "jobs-runs",
+          "type": "bar",
+          "title": "Execuções por job",
+          "description": "Quantidade de execuções concluídas por intervalo; o polling de busca não entra nesta série.",
+          "config": { "show_legends": true, "legends_position": "bottom", "unit": "numbers" },
+          "queryType": "sql",
+          "queries": [{ "query": "SELECT histogram(_timestamp, '15 minute') AS x_axis_1, operation_name AS x_axis_2, COUNT(*) AS y_axis_1 FROM \"default\" WHERE operation_name IN ('injection.run', 'notifier.cycle') GROUP BY x_axis_1, x_axis_2 ORDER BY x_axis_1 ASC", "vrlFunctionQuery": "", "customQuery": true, "fields": { "stream": "default", "stream_type": "traces", "x": [{ "label": "Tempo", "alias": "x_axis_1", "column": "x_axis_1", "color": null, "aggregationFunction": null }], "y": [{ "label": "Execuções", "alias": "y_axis_1", "column": "y_axis_1", "color": null, "aggregationFunction": null }], "z": [], "breakdown": [{ "label": "Job", "alias": "x_axis_2", "column": "x_axis_2", "color": null }], "filter": { "filterType": "group", "logicalOperator": "AND", "conditions": [] } }, "config": { "promql_legend": "", "layer_type": "bar", "weight_fixed": 1, "limit": 0, "min": 0, "max": 100 } }],
+          "layout": { "x": 0, "y": 0, "w": 24, "h": 8, "i": 1 }
+        },
+        {
+          "id": "jobs-duration",
+          "type": "bar",
+          "title": "Duração média por job",
+          "description": "Duração média das execuções em milissegundos.",
+          "config": { "show_legends": true, "legends_position": "bottom", "unit": "milliseconds", "decimals": 2 },
+          "queryType": "sql",
+          "queries": [{ "query": "SELECT histogram(_timestamp, '15 minute') AS x_axis_1, operation_name AS x_axis_2, AVG(duration) / 1000 AS y_axis_1 FROM \"default\" WHERE operation_name IN ('injection.run', 'notifier.cycle') GROUP BY x_axis_1, x_axis_2 ORDER BY x_axis_1 ASC", "vrlFunctionQuery": "", "customQuery": true, "fields": { "stream": "default", "stream_type": "traces", "x": [{ "label": "Tempo", "alias": "x_axis_1", "column": "x_axis_1", "color": null, "aggregationFunction": null }], "y": [{ "label": "Duração (ms)", "alias": "y_axis_1", "column": "y_axis_1", "color": null, "aggregationFunction": null }], "z": [], "breakdown": [{ "label": "Job", "alias": "x_axis_2", "column": "x_axis_2", "color": null }], "filter": { "filterType": "group", "logicalOperator": "AND", "conditions": [] } }, "config": { "promql_legend": "", "layer_type": "bar", "weight_fixed": 1, "limit": 0, "min": 0, "max": 100 } }],
+          "layout": { "x": 24, "y": 0, "w": 24, "h": 8, "i": 2 }
+        },
+        {
+          "id": "jobs-trace-errors",
+          "type": "table",
+          "title": "Falhas recentes de jobs",
+          "description": "Spans de execução marcados como erro.",
+          "config": { "show_legends": false, "decimals": 0 },
+          "queryType": "sql",
+          "queries": [{ "query": "SELECT _timestamp, service_deployment_environment_name, service_name, operation_name, trace_id, COALESCE(status_message, 'Sem mensagem') AS status_message FROM \"default\" WHERE operation_name IN ('injection.run', 'notifier.cycle') AND span_status = 'ERROR' ORDER BY _timestamp DESC LIMIT 100", "vrlFunctionQuery": "", "customQuery": true, "fields": { "stream": "default", "stream_type": "traces", "x": [{ "label": "Timestamp", "alias": "_timestamp", "column": "_timestamp", "color": null }, { "label": "Ambiente", "alias": "service_deployment_environment_name", "column": "service_deployment_environment_name", "color": null }, { "label": "Serviço", "alias": "service_name", "column": "service_name", "color": null }, { "label": "Operação", "alias": "operation_name", "column": "operation_name", "color": null }, { "label": "Trace ID", "alias": "trace_id", "column": "trace_id", "color": null }, { "label": "Status", "alias": "status_message", "column": "status_message", "color": null }], "y": [{ "label": "Status", "alias": "status_message", "column": "status_message", "color": null, "aggregationFunction": null }], "z": [], "breakdown": [], "filter": { "filterType": "group", "logicalOperator": "AND", "conditions": [] } }, "config": { "promql_legend": "", "layer_type": "table", "weight_fixed": 1, "limit": 100, "min": 0, "max": 100 } }],
+          "layout": { "x": 0, "y": 8, "w": 48, "h": 10, "i": 3 }
+        },
+        {
+          "id": "jobs-log-errors",
+          "type": "table",
+          "title": "Erros correlacionáveis nos workers",
+          "description": "Logs de injection e notifier com trace_id e contêiner de origem.",
+          "config": { "show_legends": false, "decimals": 0 },
+          "queryType": "sql",
+          "queries": [{ "query": "SELECT _timestamp, environment, container_name, event, injection, jobid, trace_id, msg FROM \"pomi_container_logs\" WHERE level IN ('50', 'error', 'ERROR', 'fatal') AND (event LIKE 'injection.%' OR event LIKE 'notifier.%' OR msg LIKE '%job%') ORDER BY _timestamp DESC LIMIT 100", "vrlFunctionQuery": "", "customQuery": true, "fields": { "stream": "pomi_container_logs", "stream_type": "logs", "x": [{ "label": "Timestamp", "alias": "_timestamp", "column": "_timestamp", "color": null }, { "label": "Ambiente", "alias": "environment", "column": "environment", "color": null }, { "label": "Container", "alias": "container_name", "column": "container_name", "color": null }, { "label": "Evento", "alias": "event", "column": "event", "color": null }, { "label": "Injection", "alias": "injection", "column": "injection", "color": null }, { "label": "Job ID", "alias": "jobid", "column": "jobid", "color": null }, { "label": "Trace ID", "alias": "trace_id", "column": "trace_id", "color": null }, { "label": "Mensagem", "alias": "msg", "column": "msg", "color": null }], "y": [{ "label": "Mensagem", "alias": "msg", "column": "msg", "color": null, "aggregationFunction": null }], "z": [], "breakdown": [], "filter": { "filterType": "group", "logicalOperator": "AND", "conditions": [] } }, "config": { "promql_legend": "", "layer_type": "table", "weight_fixed": 1, "limit": 100, "min": 0, "max": 100 } }],
+          "layout": { "x": 0, "y": 18, "w": 48, "h": 10, "i": 4 }
+        }
+      ]
+    }
+  ],
+  "variables": { "list": [], "showDynamicFilters": true },
+  "defaultDatetimeDuration": { "type": "relative", "relativeTimePeriod": "7d" }
+}

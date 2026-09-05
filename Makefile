@@ -22,7 +22,8 @@ define require_target
 	@test "$(TARGET_ENV)" = homolog || { echo 'O ambiente develop ainda não foi provisionado.' >&2; exit 1; }
 endef
 
-.PHONY: help target-check tf-bootstrap-state tf-init-legacy tf-init tf-migrate-state tf-format tf-validate tf-plan tf-apply ansible-init reconcile-check reconcile deploy-pomi deploy-migrate deploy-data deploy-app deploy-injection deploy-notifier rollback-pomi rollback-data rollback-app rollback-injection rollback-notifier stop-pomi force-stop-pomi status assess-infrastructure import-vercel-pomi-environments remote-bash postgres-tunnel observe-tunnel logs-pomi logs-injection logs-notifier logs-platform secrets-pomi validate-backup token token-local token-production
+.PHONY: help target-check tf-bootstrap-state tf-init-legacy tf-init tf-migrate-state tf-format tf-validate tf-plan tf-apply ansible-init reconcile-check reconcile observability-dashboards deploy-pomi deploy-migrate deploy-data deploy-app deploy-injection deploy-notifier rollback-pomi rollback-data rollback-app rollback-injection rollback-notifier redeploy-app-existing redeploy-data-existing redeploy-injection-existing redeploy-notifier-existing redeploy-existing stop-pomi force-stop-pomi status assess-infrastructure import-vercel-pomi-environments remote-bash postgres-tunnel observe-tunnel logs-pomi logs-injection logs-notifier logs-platform secrets-pomi validate-backup token token-local token-production
+.NOTPARALLEL: redeploy-existing
 
 help:
 	@printf '%s\n' \
@@ -39,6 +40,7 @@ help:
 	  '  make ansible-init        Instala as collections requeridas' \
 	  '  make reconcile-check     Simula a reconciliação do host' \
 	  '  make reconcile           Reconcilia host, Docker e plataforma' \
+	  '  make observability-dashboards Atualiza os dashboards versionados do OpenObserve' \
 	  '  make deploy-pomi         Publica e aplica a API do POMI' \
 	  '  make deploy-migrate      Publica e aplica migrations do POMI' \
 	  '  make deploy-data         Publica e aplica somente a API Data' \
@@ -51,6 +53,7 @@ help:
 	  '  make rollback-app POMI_COMPONENT_IMAGE_TAG=<tag>' \
 	  '  make rollback-injection POMI_COMPONENT_IMAGE_TAG=<tag>' \
 	  '  make rollback-notifier POMI_COMPONENT_IMAGE_TAG=<tag>' \
+	  '  make redeploy-existing Reaplica componentes usando imagens atuais' \
 	  '  make stop-pomi           Faz backup validado e para o POMI' \
 	  '  make force-stop-pomi     Para o POMI mesmo sem backup válido' \
 	  'Operação:' \
@@ -126,6 +129,13 @@ reconcile: target-check
 	  LIGHTSAIL_HOST="$$(tofu -chdir=../terraform output -raw lightsail_static_ip)" \
 	  ANSIBLE_PRIVATE_KEY_FILE="$${SSH_KEY_PATH:-../.local/pomi-lightsail}" \
 	  ansible-playbook playbooks/reconcile-host.yml
+
+observability-dashboards: target-check
+	@cd ansible && \
+	  if locale -a 2>/dev/null | grep -Fxq C.utf8; then export LANG=C.utf8 LC_ALL=C.utf8; fi; \
+	  LIGHTSAIL_HOST="$$(tofu -chdir=../terraform output -raw lightsail_static_ip)" \
+	  ANSIBLE_PRIVATE_KEY_FILE="$${SSH_KEY_PATH:-../.local/pomi-lightsail}" \
+	  ansible-playbook playbooks/reconcile-observability-dashboards.yml
 
 deploy-pomi: target-check
 	@cd ansible && \
@@ -215,6 +225,29 @@ rollback-notifier: target-check
 	  LIGHTSAIL_HOST="$$(tofu -chdir=../terraform output -raw lightsail_static_ip)" \
 	  ANSIBLE_PRIVATE_KEY_FILE="$${SSH_KEY_PATH:-../.local/pomi-lightsail}" \
 	  ansible-playbook playbooks/deploy-notifier.yml -e pomi_use_existing_image=true -e "pomi_image_tag=$(POMI_COMPONENT_IMAGE_TAG)"
+
+define redeploy_existing_component
+	@set -eu; \
+	  image="$$( $(LIGHTSAIL_SSH) 'sudo docker inspect --format "{{.Config.Image}}" $(1)' )"; \
+	  tag="$${image##*:}"; \
+	  tag="$${tag%-$(2)}"; \
+	  test -n "$${tag}" || { echo 'Não foi possível identificar a imagem atual de $(2).' >&2; exit 1; }; \
+	  $(MAKE) rollback-$(2) TARGET_ENV="$(TARGET_ENV)" SSH_KEY_PATH="$(abspath $(SSH_KEY_PATH))" SSH_KNOWN_HOSTS="$(abspath $(SSH_KNOWN_HOSTS))" POMI_COMPONENT_IMAGE_TAG="$${tag}"
+endef
+
+redeploy-app-existing: target-check
+	$(call redeploy_existing_component,pomi-app-api-test,app)
+
+redeploy-data-existing: target-check
+	$(call redeploy_existing_component,pomi-data-api-test,data)
+
+redeploy-injection-existing: target-check
+	$(call redeploy_existing_component,pomi-injection-test,injection)
+
+redeploy-notifier-existing: target-check
+	$(call redeploy_existing_component,pomi-notifier-test,notifier)
+
+redeploy-existing: redeploy-app-existing redeploy-data-existing redeploy-injection-existing redeploy-notifier-existing
 
 stop-pomi: target-check
 	@cd ansible && \

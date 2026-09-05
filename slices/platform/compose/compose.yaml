@@ -17,7 +17,7 @@ services:
       - edge
 
   openobserve:
-    image: openobserve/openobserve:v0.14.7
+    image: openobserve/openobserve:v0.92.2
     container_name: pomi-openobserve
     restart: unless-stopped
     env_file:
@@ -58,6 +58,24 @@ services:
       - observability
 
     mem_limit: 192m
+
+  otel-collector:
+    image: otel/opentelemetry-collector-contrib:0.159.0
+    container_name: pomi-otel-collector
+    restart: unless-stopped
+    user: "0:0"
+    command:
+      - --config=/etc/otelcol-contrib/config.yaml
+    depends_on:
+      - openobserve
+    volumes:
+      - /opt/pomi/otel-collector-config.yaml:/etc/otelcol-contrib/config.yaml:ro
+      - /:/hostfs:ro
+      - /var/lib/docker:/hostfs/var/lib/docker:ro
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    networks:
+      - observability
+    mem_limit: 128m
 
 networks:
   edge:

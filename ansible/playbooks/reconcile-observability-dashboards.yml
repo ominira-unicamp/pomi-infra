@@ -1,0 +1,9 @@
+---
+- name: Reconciliar dashboards do OpenObserve
+  hosts: lightsail
+  become: true
+  gather_facts: false
+  vars:
+    pomi_infra_root: "{{ playbook_dir }}/../.."
+  roles:
+    - observability_dashboards

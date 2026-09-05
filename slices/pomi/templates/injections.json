@@ -5,10 +5,12 @@
         {
             "name": "academic-data",
             "description": "Caderno de horários e dados acadêmicos",
-            "schedule": { "intervalMs": 604800000 },
+            "schedule": { "cron": "0 3 * * 1" },
             "obtain": {
                 "command": "node",
                 "args": [
+                    "--import",
+                    "unicamp-scrapper-cli/dist/telemetry-bootstrap.js",
                     "unicamp-scrapper-cli/dist/index.js",
                     "caderno-horarios",
                     "--year",
@@ -17,13 +19,13 @@
                     "${POMI_CURRENT_SEMESTER}",
                     "--output",
                     "${POMI_INJECTION_OUTPUT}",
-                    "--cache",
-                    "/usr/src/app/data/rawhtml.db"
+                    "--no-cache"
                 ],
                 "cwd": "scrapper-aulas",
                 "env": {},
                 "timeoutMs": 3600000
             },
+            "partitioning": { "kind": "institute" },
             "input": {
                 "directory": "data/injections/academic-data",
                 "fileName": "academic-data.json"
@@ -33,18 +35,19 @@
         {
             "name": "calendar",
             "description": "Calendário acadêmico",
-            "schedule": { "intervalMs": 86400000 },
+            "schedule": { "cron": "0 4 * * *" },
             "obtain": {
                 "command": "node",
                 "args": [
+                    "--import",
+                    "unicamp-scrapper-cli/dist/telemetry-bootstrap.js",
                     "unicamp-scrapper-cli/dist/index.js",
                     "calendario",
                     "--year",
                     "${POMI_CURRENT_YEAR}",
                     "--output",
                     "${POMI_INJECTION_OUTPUT}",
-                    "--cache",
-                    "/usr/src/app/data/rawhtml.db"
+                    "--no-cache"
                 ],
                 "cwd": "scrapper-aulas",
                 "env": {},
@@ -62,10 +65,12 @@
         {
             "name": "catalogs",
             "description": "Catálogos e currículos",
-            "schedule": { "intervalMs": 2592000000 },
+            "schedule": { "cron": "0 2 1 * *" },
             "obtain": {
                 "command": "node",
                 "args": [
+                    "--import",
+                    "unicamp-scrapper-cli/dist/telemetry-bootstrap.js",
                     "unicamp-scrapper-cli/dist/index.js",
                     "catalogo-curriculos",
                     "--first-year",
@@ -74,8 +79,7 @@
                     "${POMI_CURRENT_YEAR}",
                     "--output",
                     "${POMI_INJECTION_OUTPUT}",
-                    "--cache",
-                    "/usr/src/app/data/rawhtml.db"
+                    "--no-cache"
                 ],
                 "cwd": "scrapper-aulas",
                 "env": {},
@@ -86,6 +90,7 @@
                 "fileName": "catalogs.json"
             },
             "allowIssues": true,
+            "partitioning": { "kind": "year", "firstYear": 2021 },
             "options": {
                 "transactionTimeout": 600000,
                 "transactionMaxWait": 60000
@@ -94,10 +99,12 @@
         {
             "name": "catalog-disciplines",
             "description": "Disciplinas dos catálogos",
-            "schedule": { "intervalMs": 2592000000 },
+            "schedule": { "cron": "0 3 1 * *" },
             "obtain": {
                 "command": "node",
                 "args": [
+                    "--import",
+                    "unicamp-scrapper-cli/dist/telemetry-bootstrap.js",
                     "unicamp-scrapper-cli/dist/index.js",
                     "catalogo-disciplinas",
                     "--first-year",
@@ -106,8 +113,7 @@
                     "${POMI_CURRENT_YEAR}",
                     "--output",
                     "${POMI_INJECTION_OUTPUT}",
-                    "--cache",
-                    "/usr/src/app/data/rawhtml.db"
+                    "--no-cache"
                 ],
                 "cwd": "scrapper-aulas",
                 "env": {},
@@ -117,6 +123,7 @@
                 "directory": "data/injections/catalog-disciplines",
                 "fileName": "catalog-disciplines.json"
             },
+            "partitioning": { "kind": "year", "firstYear": 2021 },
             "options": {
                 "unitCode": "DAC",
                 "transactionTimeout": 1800000,
@@ -126,10 +133,12 @@
         {
             "name": "suggestions",
             "description": "Sugestões de currículo",
-            "schedule": { "intervalMs": 2592000000 },
+            "schedule": { "cron": "0 4 1 * *" },
             "obtain": {
                 "command": "node",
                 "args": [
+                    "--import",
+                    "unicamp-scrapper-cli/dist/telemetry-bootstrap.js",
                     "unicamp-scrapper-cli/dist/index.js",
                     "sugestao-curriculo",
                     "--first-year",
@@ -138,8 +147,7 @@
                     "${POMI_CURRENT_YEAR}",
                     "--output",
                     "${POMI_INJECTION_OUTPUT}",
-                    "--cache",
-                    "/usr/src/app/data/rawhtml.db"
+                    "--no-cache"
                 ],
                 "cwd": "scrapper-aulas",
                 "env": {},
@@ -149,6 +157,7 @@
                 "directory": "data/injections/suggestions",
                 "fileName": "suggestions.json"
             },
+            "partitioning": { "kind": "year", "firstYear": 2021 },
             "options": {
                 "concurrency": 4,
                 "transactionTimeout": 120000,
@@ -156,18 +165,52 @@
             }
         },
         {
-            "name": "exchange-notices",
-            "description": "Editais de intercâmbio da DERI",
-            "schedule": { "intervalMs": 21600000 },
+            "name": "daily-menus",
+            "description": "Cardápios dos restaurantes universitários",
+            "schedule": { "cron": "0 */6 * * *" },
             "obtain": {
                 "command": "node",
                 "args": [
+                    "--import",
+                    "unicamp-scrapper-cli/dist/telemetry-bootstrap.js",
+                    "unicamp-scrapper-cli/dist/index.js",
+                    "cardapios",
+                    "--past-days",
+                    "1",
+                    "--future-days",
+                    "7",
+                    "--output",
+                    "${POMI_INJECTION_OUTPUT}",
+                    "--no-cache"
+                ],
+                "cwd": "scrapper-aulas",
+                "env": {},
+                "timeoutMs": 1800000
+            },
+            "input": {
+                "directory": "data/injections/daily-menus",
+                "fileName": "daily-menus.json"
+            },
+            "allowIssues": true,
+            "options": {
+                "transactionTimeout": 60000,
+                "transactionMaxWait": 10000
+            }
+        },
+        {
+            "name": "exchange-notices",
+            "description": "Editais de intercâmbio da DERI",
+            "schedule": { "cron": "30 */6 * * *" },
+            "obtain": {
+                "command": "node",
+                "args": [
+                    "--import",
+                    "unicamp-scrapper-cli/dist/telemetry-bootstrap.js",
                     "unicamp-scrapper-cli/dist/index.js",
                     "editais-intercambio",
                     "--output",
                     "${POMI_INJECTION_OUTPUT}",
-                    "--cache",
-                    "/usr/src/app/data/rawhtml.db"
+                    "--no-cache"
                 ],
                 "cwd": "scrapper-aulas",
                 "env": {},

@@ -1,0 +1,5 @@
+---
+pomi_observability_dashboard_source: "{{ pomi_infra_root }}/slices/platform/dashboards"
+pomi_observability_dashboard_script_source: "{{ pomi_infra_root }}/slices/platform/scripts/apply-openobserve-dashboards.sh"
+pomi_observability_dashboard_dir: "{{ pomi_root }}/openobserve-dashboards"
+pomi_observability_dashboard_script_path: "{{ pomi_root }}/bin/apply-openobserve-dashboards.sh"

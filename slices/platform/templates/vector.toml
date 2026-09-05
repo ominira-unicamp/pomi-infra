@@ -3,7 +3,7 @@ data_dir = "/var/lib/vector"
 [sources.docker]
 type = "docker_logs"
 docker_host = "unix:///var/run/docker.sock"
-exclude_containers = ["pomi-vector"]
+exclude_containers = ["pomi-vector", "pomi-openobserve", "pomi-otel-collector"]
 auto_partial_merge = true
 
 [transforms.normalize]
