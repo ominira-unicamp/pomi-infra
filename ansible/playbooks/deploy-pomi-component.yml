@@ -44,7 +44,7 @@
       ansible.builtin.set_fact:
         pomi_required_files: >-
           {{ [pomi_backend_dir + '/Dockerfile'] +
-             ([pomi_scrapper_dir + '/package.json', pomi_injection_dockerfile]
+             ([pomi_scrapper_dir + '/package.json', pomi_professors_scraper_dir + '/Cargo.toml', pomi_injection_dockerfile]
               if pomi_component == 'injection' else []) }}
 
     - name: Verificar os arquivos necessários
@@ -205,7 +205,7 @@
           AWS_REGION={{ pomi_outputs.aws_region }}
           {% else %}
           NODE_ENV=production
-          NODE_OPTIONS=--max-old-space-size=448
+          NODE_OPTIONS=--max-old-space-size=768
           DATABASE_URL=postgresql://pomi:{{ pomi_parameters.results[0].stdout }}@postgres:5432/pomi?schema=public
           LOG_LEVEL={{ pomi_outputs.pomi_log_level }}
           OTEL_SERVICE_NAME=pomi-injection
@@ -252,16 +252,7 @@
 
         - name: Construir imagem do componente
           ansible.builtin.command:
-            argv:
-              - docker
-              - build
-              - --file
-              - "{{ pomi_injection_dockerfile if pomi_component == 'injection' else pomi_backend_dir + '/Dockerfile' }}"
-              - "{{ '--build-context' if pomi_component == 'injection' else '--target' }}"
-              - "{{ 'scrapper=' + pomi_scrapper_dir if pomi_component == 'injection' else pomi_components[pomi_component].target }}"
-              - --tag
-              - "{{ pomi_service_image_ref }}"
-              - "{{ pomi_backend_dir }}"
+            argv: "{{ ['docker', 'build', '--file', pomi_injection_dockerfile if pomi_component == 'injection' else pomi_backend_dir + '/Dockerfile'] + (['--build-context', 'scrapper=' + pomi_scrapper_dir, '--build-context', 'professors-scraper=' + pomi_professors_scraper_dir] if pomi_component == 'injection' else ['--target', pomi_components[pomi_component].target]) + ['--tag', pomi_service_image_ref, pomi_backend_dir] }}"
           changed_when: true
 
         - name: Construir imagem candidata de migration

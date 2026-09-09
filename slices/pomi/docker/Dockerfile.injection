@@ -3,10 +3,11 @@ FROM node:25-alpine AS scraper-builder
 WORKDIR /workspace/scrapper-aulas
 
 COPY --from=scrapper /package.json ./package.json
+COPY --from=scrapper /package-lock.json ./package-lock.json
 COPY --from=scrapper /unicamp-scrapper-lib/package.json ./unicamp-scrapper-lib/package.json
 COPY --from=scrapper /unicamp-scrapper-cli/package.json ./unicamp-scrapper-cli/package.json
 
-RUN npm install
+RUN --mount=type=cache,target=/root/.npm npm ci
 
 COPY --from=scrapper /unicamp-scrapper-lib/tsconfig.json ./unicamp-scrapper-lib/tsconfig.json
 COPY --from=scrapper /unicamp-scrapper-lib/tsconfig.build.json ./unicamp-scrapper-lib/tsconfig.build.json
@@ -18,7 +19,23 @@ COPY --from=scrapper /unicamp-scrapper-cli/src ./unicamp-scrapper-cli/src
 RUN npm run build
 RUN npm prune --omit=dev --ignore-scripts
 
+FROM rust:1.97-alpine AS professors-scraper-builder
+
+RUN apk add --no-cache build-base cmake perl
+
+WORKDIR /workspace/professors-data-portal-scraper
+
+COPY --from=professors-scraper /Cargo.toml /Cargo.lock ./
+COPY --from=professors-scraper /src ./src
+RUN test -s src/bin/pomi-scraper.rs && grep -q 'Cli' src/bin/pomi-scraper.rs
+
+RUN --mount=type=cache,target=/usr/local/cargo/registry \
+    --mount=type=cache,target=/usr/local/cargo/git \
+    cargo build --release --locked --bins
+
 FROM node:25-alpine AS backend-builder
+
+RUN apk add --no-cache sqlite
 
 ENV DATABASE_URL="postgresql://placeholder:placeholder@placeholder:5432/placeholder"
 WORKDIR /usr/src/app
@@ -31,7 +48,7 @@ COPY packages/app/package.json packages/app/package.json
 COPY packages/injection/package.json packages/injection/package.json
 COPY packages/notifier/package.json packages/notifier/package.json
 
-RUN npm ci
+RUN --mount=type=cache,target=/root/.npm npm ci
 
 COPY . ./
 
@@ -49,6 +66,7 @@ COPY --from=scraper-builder /workspace/scrapper-aulas/unicamp-scrapper-lib/packa
 COPY --from=scraper-builder /workspace/scrapper-aulas/unicamp-scrapper-lib/dist /usr/src/app/scrapper-aulas/unicamp-scrapper-lib/dist
 COPY --from=scraper-builder /workspace/scrapper-aulas/unicamp-scrapper-cli/package.json /usr/src/app/scrapper-aulas/unicamp-scrapper-cli/package.json
 COPY --from=scraper-builder /workspace/scrapper-aulas/unicamp-scrapper-cli/dist /usr/src/app/scrapper-aulas/unicamp-scrapper-cli/dist
+COPY --from=professors-scraper-builder /workspace/professors-data-portal-scraper/target/release/pomi-scraper /usr/local/bin/pomi-scraper
 
 WORKDIR /usr/src/app
 
