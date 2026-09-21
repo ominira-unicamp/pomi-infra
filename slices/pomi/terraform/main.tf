@@ -134,6 +134,46 @@ resource "aws_s3_bucket_lifecycle_configuration" "backups" {
   depends_on = [aws_s3_bucket_versioning.backups]
 }
 
+resource "aws_iam_user" "backup" {
+  name = "${local.name}-postgres-backup"
+  tags = merge(var.tags, { Component = "planner-postgres-backups" })
+}
+
+resource "aws_iam_user_policy" "backup" {
+  name = "postgres-backups-bucket"
+  user = aws_iam_user.backup.name
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Effect   = "Allow"
+      Action   = ["s3:GetBucketLocation"]
+      Resource = aws_s3_bucket.backups.arn
+    }, {
+      Effect   = "Allow"
+      Action   = ["s3:GetObject", "s3:PutObject"]
+      Resource = "${aws_s3_bucket.backups.arn}/postgres/*"
+    }]
+  })
+}
+
+resource "aws_iam_access_key" "backup" {
+  user = aws_iam_user.backup.name
+}
+
+resource "aws_ssm_parameter" "backup_s3_access_key" {
+  name      = var.backup_s3_access_key_parameter_name
+  type      = "SecureString"
+  value     = aws_iam_access_key.backup.id
+  overwrite = true
+}
+
+resource "aws_ssm_parameter" "backup_s3_secret_key" {
+  name      = var.backup_s3_secret_key_parameter_name
+  type      = "SecureString"
+  value     = aws_iam_access_key.backup.secret
+  overwrite = true
+}
+
 resource "aws_s3_bucket" "openobserve_logs" {
   bucket = var.openobserve_s3_bucket_name
   tags = merge(var.tags, { Component = "openobserve-logs" })

@@ -1,0 +1,18 @@
+[Unit]
+Description=Backup diário do PostgreSQL do POMI
+Requires=docker.service
+After=docker.service
+
+[Service]
+Type=oneshot
+EnvironmentFile={{ pomi_backup_environment_file }}
+ExecStart={{ pomi_backup_script_path }}
+User=root
+Group=root
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+ReadWritePaths={{ pomi_backup_directory }}
+UMask=0077
+TimeoutStartSec=30min

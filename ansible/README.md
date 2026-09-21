@@ -58,9 +58,17 @@ ansible-playbook playbooks/deploy-pomi.yml \
 
 ## Parada segura do POMI
 
-`stop-pomi.yml` gera o dump no host, busca-o ao controlador, valida a estrutura
-com `pg_restore`, envia o arquivo ao S3 com SSE e somente então para API e
-PostgreSQL. Por fim, Caddy passa a responder 503 para o hostname do POMI.
+O `reconcile-host.yml` instala `pomi-postgres-backup.timer`, que executa todos
+os dias às 05:00 em `America/Sao_Paulo`. O serviço gera o dump no host, valida
+a estrutura com `pg_restore`, envia o arquivo ao S3 com SSE e confirma tamanho
+e checksum do objeto remoto. Uma execução manual usa a mesma unidade:
+
+```bash
+ansible-playbook playbooks/backup-pomi.yml
+```
+
+`stop-pomi.yml` chama esse mesmo serviço e somente então para API e PostgreSQL.
+Por fim, Caddy passa a responder 503 para o hostname do POMI.
 
 ```bash
 ansible-playbook playbooks/stop-pomi.yml

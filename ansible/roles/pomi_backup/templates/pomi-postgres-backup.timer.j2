@@ -1,0 +1,12 @@
+[Unit]
+Description=Agendamento diário do backup PostgreSQL do POMI
+
+[Timer]
+OnCalendar={{ pomi_backup_schedule }}
+Persistent=true
+RandomizedDelaySec=10min
+AccuracySec=1min
+Unit={{ pomi_backup_service_name }}
+
+[Install]
+WantedBy=timers.target

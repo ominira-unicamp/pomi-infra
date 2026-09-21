@@ -34,6 +34,14 @@ output "backup_bucket" {
   value = aws_s3_bucket.backups.id
 }
 
+output "backup_s3_access_key_parameter_name" {
+  value = var.backup_s3_access_key_parameter_name
+}
+
+output "backup_s3_secret_key_parameter_name" {
+  value = var.backup_s3_secret_key_parameter_name
+}
+
 output "backend_repository_url" {
   value = aws_ecr_repository.backend.repository_url
 }

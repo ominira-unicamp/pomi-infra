@@ -31,6 +31,14 @@ do state de homolog. Como o OpenTofu precisa
 do bucket antes de poder inicializar o backend, a primeira criação é feita por
 um comando AWS CLI idempotente; o state principal é migrado ao S3 em seguida.
 
+Os comandos que precisam somente de SSH (`remote-bash`, `postgres-tunnel`,
+`observe-tunnel` e logs) registram automaticamente o IP obtido em
+`.local/lightsail-host`. Depois de uma primeira execução autenticada, eles
+podem continuar sendo usados sem nova sessão AWS. Use `make lightsail-host`
+para atualizar ou consultar esse registro. Ele não contém credenciais e é
+renovado automaticamente quando o acesso à AWS volta a estar disponível.
+Operações de OpenTofu, deploy e SSM continuam exigindo autenticação atual.
+
 Com as credenciais AWS que podem criar e administrar S3 e DynamoDB, execute:
 
 ```bash
@@ -211,6 +219,30 @@ ansible-playbook playbooks/deploy-pomi.yml
 
 O script de parada cria e valida um `pg_dump`, envia o arquivo ao S3 e somente
 então para API e banco. Quando desligado, o hostname responde 503.
+
+O host também executa um backup lógico diário às 05:00 no fuso
+`America/Sao_Paulo`. O timer `pomi-postgres-backup.timer` usa a mesma operação
+da parada segura, valida o dump antes do upload e confirma tamanho e checksum
+do objeto armazenado. A credencial instalada no host é exclusiva para o
+prefixo `postgres/` do bucket de backups e fica em arquivo acessível somente
+por `root`. A reconciliação instala uma versão fixada do AWS CLI v2 pelo
+pacote oficial, validado por SHA-256, porque o Ubuntu da Lightsail não oferece
+o pacote `awscli` nos repositórios APT habilitados.
+
+Para executar ou inspecionar o agendamento:
+
+```bash
+make backup-pomi TARGET_ENV=homolog
+make remote-bash TARGET_ENV=homolog
+sudo systemctl list-timers pomi-postgres-backup.timer
+sudo systemctl status pomi-postgres-backup.service
+sudo journalctl -u pomi-postgres-backup.service
+```
+
+O timer depende de a Lightsail e o PostgreSQL estarem ligados. A opção
+`Persistent=true` recupera uma execução perdida quando o host volta, desde que
+o banco também esteja disponível. A parada segura continua criando o último
+backup antes de desligar o ambiente.
 
 O comando continua compatível, mas é agora um encaminhador fino para o
 playbook Ansible `stop-pomi.yml`.

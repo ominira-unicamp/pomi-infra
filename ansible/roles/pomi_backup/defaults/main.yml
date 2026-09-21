@@ -1,0 +1,14 @@
+---
+pomi_backup_directory: "{{ pomi_root }}/backups"
+pomi_backup_environment_file: "{{ pomi_root }}/secrets/postgres-backup.env"
+pomi_backup_script_path: /usr/local/sbin/pomi-postgres-backup
+pomi_backup_service_name: pomi-postgres-backup.service
+pomi_backup_timer_name: pomi-postgres-backup.timer
+pomi_backup_container_name: pomi-postgres-test
+pomi_backup_database: pomi
+pomi_backup_database_user: pomi
+pomi_backup_s3_prefix: postgres/daily
+pomi_backup_schedule: "*-*-* 05:00:00 America/Sao_Paulo"
+pomi_aws_cli_version: 2.34.32
+pomi_aws_cli_archive_checksum: ad983363b8286928b37bec605348255ddc39e73ba2e79a969ed1c034fe2dc8b3
+pomi_aws_cli_path: /usr/local/bin/aws

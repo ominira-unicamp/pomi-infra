@@ -1,0 +1,142 @@
+---
+- name: Validar configuração do backup PostgreSQL
+  ansible.builtin.assert:
+    that:
+      - pomi_backup_bucket is defined
+      - pomi_backup_bucket | length > 0
+      - pomi_backup_s3_access_key is defined
+      - pomi_backup_s3_secret_key is defined
+      - pomi_aws_region is defined
+    fail_msg: Defina o bucket e as credenciais protegidas do backup PostgreSQL.
+  no_log: true
+
+- name: Instalar dependências do backup PostgreSQL
+  ansible.builtin.apt:
+    name:
+      - openssl
+      - unzip
+      - util-linux
+    state: present
+    update_cache: true
+
+- name: Validar arquitetura para o AWS CLI
+  ansible.builtin.assert:
+    that:
+      - ansible_architecture == "x86_64"
+    fail_msg: A instalação do AWS CLI está fixada para a arquitetura x86_64.
+
+- name: Verificar AWS CLI v2
+  ansible.builtin.command:
+    argv:
+      - "{{ pomi_aws_cli_path }}"
+      - --version
+  register: pomi_aws_cli_installed
+  changed_when: false
+  failed_when: false
+
+- name: Instalar AWS CLI v2 oficial
+  when: pomi_aws_cli_installed.rc != 0
+  block:
+    - name: Criar diretório temporário do AWS CLI
+      ansible.builtin.file:
+        path: "/tmp/pomi-aws-cli-{{ pomi_aws_cli_version }}"
+        state: directory
+        owner: root
+        group: root
+        mode: "0700"
+
+    - name: Baixar AWS CLI v2 oficial
+      ansible.builtin.get_url:
+        url: "https://awscli.amazonaws.com/awscli-exe-linux-x86_64-{{ pomi_aws_cli_version }}.zip"
+        dest: "/tmp/pomi-aws-cli-{{ pomi_aws_cli_version }}.zip"
+        checksum: "sha256:{{ pomi_aws_cli_archive_checksum }}"
+        owner: root
+        group: root
+        mode: "0600"
+
+    - name: Extrair AWS CLI v2 oficial
+      ansible.builtin.unarchive:
+        src: "/tmp/pomi-aws-cli-{{ pomi_aws_cli_version }}.zip"
+        dest: "/tmp/pomi-aws-cli-{{ pomi_aws_cli_version }}"
+        remote_src: true
+
+    - name: Executar instalador do AWS CLI v2
+      ansible.builtin.command:
+        argv:
+          - "/tmp/pomi-aws-cli-{{ pomi_aws_cli_version }}/aws/install"
+          - --bin-dir
+          - /usr/local/bin
+          - --install-dir
+          - /usr/local/aws-cli
+      args:
+        creates: "{{ pomi_aws_cli_path }}"
+  always:
+    - name: Remover artefatos temporários do AWS CLI
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: absent
+      loop:
+        - "/tmp/pomi-aws-cli-{{ pomi_aws_cli_version }}"
+        - "/tmp/pomi-aws-cli-{{ pomi_aws_cli_version }}.zip"
+
+- name: Confirmar AWS CLI v2
+  ansible.builtin.command:
+    argv:
+      - "{{ pomi_aws_cli_path }}"
+      - --version
+  register: pomi_aws_cli_version_output
+  changed_when: false
+  failed_when: "'aws-cli/2.' not in pomi_aws_cli_version_output.stdout"
+
+- name: Criar diretórios protegidos do backup PostgreSQL
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0700"
+  loop:
+    - "{{ pomi_backup_directory }}"
+    - "{{ pomi_root }}/secrets"
+
+- name: Renderizar credenciais do backup PostgreSQL
+  ansible.builtin.template:
+    src: postgres-backup.env.j2
+    dest: "{{ pomi_backup_environment_file }}"
+    owner: root
+    group: root
+    mode: "0600"
+  no_log: true
+
+- name: Instalar script do backup PostgreSQL
+  ansible.builtin.template:
+    src: pomi-postgres-backup.j2
+    dest: "{{ pomi_backup_script_path }}"
+    owner: root
+    group: root
+    mode: "0750"
+
+- name: Instalar serviço do backup PostgreSQL
+  ansible.builtin.template:
+    src: pomi-postgres-backup.service.j2
+    dest: "/etc/systemd/system/{{ pomi_backup_service_name }}"
+    owner: root
+    group: root
+    mode: "0644"
+  register: pomi_backup_service_unit
+
+- name: Instalar timer do backup PostgreSQL
+  ansible.builtin.template:
+    src: pomi-postgres-backup.timer.j2
+    dest: "/etc/systemd/system/{{ pomi_backup_timer_name }}"
+    owner: root
+    group: root
+    mode: "0644"
+  register: pomi_backup_timer_unit
+
+- name: Habilitar timer do backup PostgreSQL
+  ansible.builtin.systemd_service:
+    name: "{{ pomi_backup_timer_name }}"
+    enabled: true
+    state: started
+    daemon_reload: "{{ pomi_backup_service_unit.changed or pomi_backup_timer_unit.changed }}"

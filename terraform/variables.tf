@@ -188,6 +188,16 @@ variable "pomi_backup_retention_days" {
   }
 }
 
+variable "pomi_backup_s3_access_key_parameter_name" {
+  type    = string
+  default = "/pomi/planner/test/backup-s3-access-key"
+}
+
+variable "pomi_backup_s3_secret_key_parameter_name" {
+  type    = string
+  default = "/pomi/planner/test/backup-s3-secret-key"
+}
+
 variable "registry_image_retention" {
   description = "Quantidade de imagens mais recentes preservadas em cada repositório ECR."
   type        = number

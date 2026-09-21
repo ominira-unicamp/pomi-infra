@@ -45,8 +45,10 @@ PostgreSQL 18 usa
 `/opt/pomi/postgres-data` montado em `/var/lib/postgresql`, conforme o contrato
 da imagem oficial para a versão 18.
 
-Antes de parar o ambiente POMI, o pipeline executa `pg_dump`, valida o arquivo e
-o envia ao bucket S3 versionado. Backups expiram após 30 dias.
+Um timer `systemd` executa diariamente `pg_dump`, valida o arquivo com
+`pg_restore --list`, envia ao bucket S3 versionado e confirma tamanho e
+checksum do objeto. A parada segura usa a mesma operação antes de desligar o
+PostgreSQL. Backups expiram após 30 dias.
 
 ## Imagens
 

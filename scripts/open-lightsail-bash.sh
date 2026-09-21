@@ -20,7 +20,7 @@ done
   exit 1
 }
 
-lightsail_ip="$(tofu -chdir="$terraform_dir" output -raw lightsail_static_ip)"
+lightsail_ip="$($repo_dir/scripts/resolve-lightsail-host.sh)"
 
 exec ssh \
   -tt \

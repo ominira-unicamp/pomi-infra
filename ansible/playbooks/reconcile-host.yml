@@ -1,5 +1,5 @@
 ---
-- name: Carregar configuração da observabilidade
+- name: Carregar configuração protegida da plataforma
   hosts: localhost
   connection: local
   gather_facts: false
@@ -23,6 +23,9 @@
         - pomi_openobserve_s3_access_key_parameter_name
         - pomi_openobserve_s3_secret_key_parameter_name
         - pomi_openobserve_root_password_parameter_name
+        - pomi_backup_bucket
+        - pomi_backup_s3_access_key_parameter_name
+        - pomi_backup_s3_secret_key_parameter_name
       register: pomi_observability_outputs
 
     - name: Consolidar outputs da observabilidade
@@ -50,6 +53,8 @@
         - "{{ pomi_observability.pomi_openobserve_s3_access_key_parameter_name }}"
         - "{{ pomi_observability.pomi_openobserve_s3_secret_key_parameter_name }}"
         - "{{ pomi_observability.pomi_openobserve_root_password_parameter_name }}"
+        - "{{ pomi_observability.pomi_backup_s3_access_key_parameter_name }}"
+        - "{{ pomi_observability.pomi_backup_s3_secret_key_parameter_name }}"
       register: pomi_observability_parameters
       no_log: true
 
@@ -58,6 +63,8 @@
         pomi_openobserve_s3_access_key: "{{ pomi_observability_parameters.results[0].stdout }}"
         pomi_openobserve_s3_secret_key: "{{ pomi_observability_parameters.results[1].stdout }}"
         pomi_openobserve_root_password: "{{ pomi_observability_parameters.results[2].stdout }}"
+        pomi_backup_s3_access_key: "{{ pomi_observability_parameters.results[3].stdout }}"
+        pomi_backup_s3_secret_key: "{{ pomi_observability_parameters.results[4].stdout }}"
         pomi_openobserve_root_email: "admin@pomi.local"
       no_log: true
 
@@ -70,6 +77,9 @@
         pomi_openobserve_s3_secret_key: "{{ pomi_openobserve_s3_secret_key }}"
         pomi_openobserve_root_password: "{{ pomi_openobserve_root_password }}"
         pomi_openobserve_root_email: "{{ pomi_openobserve_root_email }}"
+        pomi_backup_bucket: "{{ pomi_observability.pomi_backup_bucket }}"
+        pomi_backup_s3_access_key: "{{ pomi_backup_s3_access_key }}"
+        pomi_backup_s3_secret_key: "{{ pomi_backup_s3_secret_key }}"
       delegate_to: "{{ item }}"
       delegate_facts: true
       loop: "{{ groups['lightsail'] }}"
@@ -82,3 +92,4 @@
   roles:
     - host
     - platform
+    - pomi_backup

@@ -26,7 +26,7 @@ local_port="${POMI_POSTGRES_LOCAL_PORT:-5433}"
   exit 1
 }
 
-lightsail_ip="$(tofu -chdir="$terraform_dir" output -raw lightsail_static_ip)"
+lightsail_ip="$($repo_dir/scripts/resolve-lightsail-host.sh)"
 ssh_options=(
   -i "$ssh_key"
   -o StrictHostKeyChecking=accept-new

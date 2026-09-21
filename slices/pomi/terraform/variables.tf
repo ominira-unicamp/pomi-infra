@@ -69,6 +69,9 @@ variable "backup_retention" {
   type = number
 }
 
+variable "backup_s3_access_key_parameter_name" { type = string }
+variable "backup_s3_secret_key_parameter_name" { type = string }
+
 variable "smtp_password_parameter_name" { type = string }
 variable "smtp_host" { type = string }
 variable "smtp_port" { type = number }

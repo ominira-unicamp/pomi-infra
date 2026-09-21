@@ -1,0 +1,10 @@
+---
+- name: Executar backup PostgreSQL do POMI
+  hosts: lightsail
+  become: true
+  gather_facts: false
+  tasks:
+    - name: Iniciar serviço do backup PostgreSQL
+      ansible.builtin.systemd_service:
+        name: pomi-postgres-backup.service
+        state: started

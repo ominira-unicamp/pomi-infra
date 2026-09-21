@@ -1,0 +1,104 @@
+#!/usr/bin/env bash
+
+set -euo pipefail
+
+required_variables=(
+  AWS_DEFAULT_REGION
+  POMI_BACKUP_BUCKET
+  POMI_BACKUP_PREFIX
+  POMI_POSTGRES_CONTAINER
+  POMI_POSTGRES_DATABASE
+  POMI_POSTGRES_USER
+  POMI_BACKUP_DIRECTORY
+)
+
+for variable_name in "${required_variables[@]}"; do
+  [[ -n "${!variable_name:-}" ]] || {
+    echo "Configuração ausente: $variable_name" >&2
+    exit 1
+  }
+done
+
+for command_name in aws base64 docker flock openssl stat; do
+  command -v "$command_name" >/dev/null 2>&1 || {
+    echo "Comando obrigatório não encontrado: $command_name" >&2
+    exit 1
+  }
+done
+
+mkdir -p "$POMI_BACKUP_DIRECTORY"
+chmod 0700 "$POMI_BACKUP_DIRECTORY"
+
+exec 9>"$POMI_BACKUP_DIRECTORY/backup.lock"
+flock --nonblock 9 || {
+  echo "Outro backup do PostgreSQL já está em execução." >&2
+  exit 1
+}
+
+container_running="$(docker inspect --format '{{ '{{' }}.State.Running{{ '}}' }}' "$POMI_POSTGRES_CONTAINER" 2>/dev/null || true)"
+[[ "$container_running" == "true" ]] || {
+  echo "O container $POMI_POSTGRES_CONTAINER não está em execução." >&2
+  exit 1
+}
+
+docker exec "$POMI_POSTGRES_CONTAINER" \
+  pg_isready --username "$POMI_POSTGRES_USER" --dbname "$POMI_POSTGRES_DATABASE" >/dev/null
+
+temporary_directory="$(mktemp -d --tmpdir="$POMI_BACKUP_DIRECTORY" backup-XXXXXXXX)"
+backup_path="$temporary_directory/backup.dump"
+
+cleanup() {
+  rm -rf "$temporary_directory"
+}
+trap cleanup EXIT
+
+timestamp="$(date --utc +%Y%m%dT%H%M%SZ)"
+object_date="$(date --utc +%Y/%m/%d)"
+object_key="$POMI_BACKUP_PREFIX/$object_date/$timestamp.dump"
+
+docker exec "$POMI_POSTGRES_CONTAINER" \
+  pg_dump --username "$POMI_POSTGRES_USER" --dbname "$POMI_POSTGRES_DATABASE" --format=custom \
+  >"$backup_path"
+
+[[ -s "$backup_path" ]] || {
+  echo "O dump gerado está vazio." >&2
+  exit 1
+}
+
+docker run --rm \
+  --volume "$temporary_directory:/backup:ro" \
+  postgres:18-alpine \
+  pg_restore --list /backup/backup.dump >/dev/null
+
+local_size="$(stat --format='%s' "$backup_path")"
+local_checksum="$(openssl dgst -sha256 -binary "$backup_path" | base64 --wrap=0)"
+
+aws s3api put-object \
+  --bucket "$POMI_BACKUP_BUCKET" \
+  --key "$object_key" \
+  --body "$backup_path" \
+  --server-side-encryption AES256 \
+  --checksum-algorithm SHA256 \
+  --checksum-sha256 "$local_checksum" \
+  --no-cli-pager >/dev/null
+
+read -r remote_size remote_checksum < <(
+  aws s3api head-object \
+    --bucket "$POMI_BACKUP_BUCKET" \
+    --key "$object_key" \
+    --checksum-mode ENABLED \
+    --query '[ContentLength,ChecksumSHA256]' \
+    --output text
+)
+
+[[ "$remote_size" == "$local_size" ]] || {
+  echo "O tamanho do objeto remoto difere do dump local." >&2
+  exit 1
+}
+
+[[ "$remote_checksum" == "$local_checksum" ]] || {
+  echo "O checksum registrado no objeto remoto difere do dump local." >&2
+  exit 1
+}
+
+echo "Backup validado e armazenado em s3://$POMI_BACKUP_BUCKET/$object_key"

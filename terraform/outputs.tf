@@ -58,6 +58,14 @@ output "pomi_backup_bucket" {
   value = module.pomi.backup_bucket
 }
 
+output "pomi_backup_s3_access_key_parameter_name" {
+  value = module.pomi.backup_s3_access_key_parameter_name
+}
+
+output "pomi_backup_s3_secret_key_parameter_name" {
+  value = module.pomi.backup_s3_secret_key_parameter_name
+}
+
 output "pomi_backend_repository_url" {
   value = module.pomi.backend_repository_url
 }

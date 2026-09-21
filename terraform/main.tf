@@ -28,6 +28,8 @@ module "pomi" {
   static_ip_address                        = module.platform.static_ip_address
   backup_bucket_name                       = var.pomi_backup_bucket_name
   backup_retention                         = var.pomi_backup_retention_days
+  backup_s3_access_key_parameter_name      = var.pomi_backup_s3_access_key_parameter_name
+  backup_s3_secret_key_parameter_name      = var.pomi_backup_s3_secret_key_parameter_name
   registry_image_retention                 = var.registry_image_retention
   vercel_team_id                           = var.vercel_team_id
   frontend_project_name                    = var.pomi_frontend_project_name

@@ -13,7 +13,8 @@ POMI_KEYCLOAK_REALM ?=pomi
 POMI_TOKEN_CLIENT_ID ?=pomi-token-cli
 POMI_TOKEN_USERNAME ?=
 
-LIGHTSAIL_SSH = ssh -i "$(SSH_KEY_PATH)" -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile="$(SSH_KNOWN_HOSTS)" "ubuntu@$$(tofu -chdir=terraform output -raw lightsail_static_ip)"
+LIGHTSAIL_HOST_RESOLVER = ./scripts/resolve-lightsail-host.sh
+LIGHTSAIL_SSH = ssh -i "$(SSH_KEY_PATH)" -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile="$(SSH_KNOWN_HOSTS)" "ubuntu@$$($(LIGHTSAIL_HOST_RESOLVER))"
 
 BACKEND_CONFIG = backend.$(TARGET_ENV).hcl
 
@@ -22,7 +23,7 @@ define require_target
 	@test "$(TARGET_ENV)" = homolog || { echo 'O ambiente develop ainda não foi provisionado.' >&2; exit 1; }
 endef
 
-.PHONY: help target-check tf-bootstrap-state tf-init-legacy tf-init tf-migrate-state tf-format tf-validate tf-plan tf-apply ansible-init reconcile-check reconcile observability-dashboards deploy-pomi deploy-migrate deploy-data deploy-app deploy-injection deploy-notifier rollback-pomi rollback-data rollback-app rollback-injection rollback-notifier redeploy-app-existing redeploy-data-existing redeploy-injection-existing redeploy-notifier-existing redeploy-existing stop-pomi force-stop-pomi status assess-infrastructure import-vercel-pomi-environments remote-bash postgres-tunnel observe-tunnel logs-pomi logs-injection logs-notifier logs-platform secrets-pomi validate-backup token token-local token-production
+.PHONY: help target-check tf-bootstrap-state tf-init-legacy tf-init tf-migrate-state tf-format tf-validate tf-plan tf-apply ansible-init reconcile-check reconcile observability-dashboards deploy-pomi deploy-migrate deploy-data deploy-app deploy-injection deploy-notifier rollback-pomi rollback-data rollback-app rollback-injection rollback-notifier redeploy-app-existing redeploy-data-existing redeploy-injection-existing redeploy-notifier-existing redeploy-existing backup-pomi stop-pomi force-stop-pomi status assess-infrastructure import-vercel-pomi-environments lightsail-host remote-bash postgres-tunnel observe-tunnel logs-pomi logs-injection logs-notifier logs-platform secrets-pomi validate-backup token token-local token-production
 .NOTPARALLEL: redeploy-existing
 
 help:
@@ -54,12 +55,14 @@ help:
 	  '  make rollback-injection POMI_COMPONENT_IMAGE_TAG=<tag>' \
 	  '  make rollback-notifier POMI_COMPONENT_IMAGE_TAG=<tag>' \
 	  '  make redeploy-existing Reaplica componentes usando imagens atuais' \
+	  '  make backup-pomi         Executa imediatamente o backup PostgreSQL agendado' \
 	  '  make stop-pomi           Faz backup validado e para o POMI' \
 	  '  make force-stop-pomi     Para o POMI mesmo sem backup válido' \
 	  'Operação:' \
 	  '  make status              Exibe endpoints, imagens, backup e recursos' \
 	  '  make assess-infrastructure Avalia métricas, host e containers da Lightsail' \
 	  '  make import-vercel-pomi-environments Mostra imports das variáveis Vercel existentes do POMI' \
+	  '  make lightsail-host       Registra/mostra o host para uso offline' \
 	  '  make remote-bash         Abre Bash interativo na Lightsail' \
 	  '  make postgres-tunnel     Abre 127.0.0.1:5433 para o PostgreSQL' \
 	  '  make observe-tunnel      Abre 127.0.0.1:5080 para o OpenObserve' \
@@ -249,6 +252,13 @@ redeploy-notifier-existing: target-check
 
 redeploy-existing: redeploy-app-existing redeploy-data-existing redeploy-injection-existing redeploy-notifier-existing
 
+backup-pomi: target-check
+	@cd ansible && \
+	  if locale -a 2>/dev/null | grep -Fxq C.utf8; then export LANG=C.utf8 LC_ALL=C.utf8; fi; \
+	  LIGHTSAIL_HOST="$$(tofu -chdir=../terraform output -raw lightsail_static_ip)" \
+	  ANSIBLE_PRIVATE_KEY_FILE="$${SSH_KEY_PATH:-../.local/pomi-lightsail}" \
+	  ansible-playbook playbooks/backup-pomi.yml
+
 stop-pomi: target-check
 	@cd ansible && \
 	  if locale -a 2>/dev/null | grep -Fxq C.utf8; then export LANG=C.utf8 LC_ALL=C.utf8; fi; \
@@ -272,6 +282,9 @@ assess-infrastructure: target-check
 import-vercel-pomi-environments: target-check
 	@./scripts/import-vercel-project-environments.sh pomi
 
+lightsail-host:
+	@$(LIGHTSAIL_HOST_RESOLVER)
+
 remote-bash: target-check
 	@./scripts/open-lightsail-bash.sh
 
@@ -290,7 +303,7 @@ observe-tunnel: target-check
 	  -o ServerAliveCountMax=3 \
 	  -N -T \
 	  -L "127.0.0.1:$(OBSERVE_LOCAL_PORT):127.0.0.1:5080" \
-	  "ubuntu@$$(tofu -chdir=terraform output -raw lightsail_static_ip)"
+	  "ubuntu@$$($(LIGHTSAIL_HOST_RESOLVER))"
 
 logs-pomi: target-check
 	@$(LIGHTSAIL_SSH) 'sudo docker compose --file /opt/pomi/compose/pomi.yaml logs --follow --tail=$(TAIL)'
