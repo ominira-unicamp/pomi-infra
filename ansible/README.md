@@ -42,6 +42,19 @@ ansible-playbook playbooks/deploy-app.yml
 ansible-playbook playbooks/deploy-injection.yml
 ```
 
+Partes do backend podem ser publicadas em conjunto. O playbook inicializa os
+outputs, segredos e autenticação no ECR uma vez, constrói as imagens do backend
+com um único `buildx bake` e aplica os serviços selecionados juntos:
+
+```bash
+ansible-playbook playbooks/deploy-pomi-components.yml \
+  -e pomi_requested_components=data,app
+```
+
+Pelo Makefile, use `make deploy-components TARGET_ENV=homolog
+COMPONENTS=injection,data`. O valor aceita uma lista separada por vírgulas.
+Os atalhos individuais continuam disponíveis.
+
 Os três deploys de serviço verificam migrations pendentes antes de alterar
 ambiente ou containers. Se houver migration pendente, execute explicitamente
 `deploy-migrate.yml` e depois repita o deploy do componente. Nenhum deploy de

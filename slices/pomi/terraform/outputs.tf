@@ -10,6 +10,14 @@ output "vercel_project_id" {
   value = vercel_project.frontend.id
 }
 
+output "docs_url" {
+  value = local.docs_url
+}
+
+output "docs_vercel_project_id" {
+  value = vercel_project.docs.id
+}
+
 output "data_api_hostname" {
   value = local.data_api_hostname
 }

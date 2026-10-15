@@ -36,6 +36,9 @@ module "pomi" {
   frontend_git_repository                  = var.pomi_frontend_git_repository
   frontend_root_directory                  = var.pomi_frontend_root_directory
   frontend_url                             = var.pomi_frontend_url
+  docs_project_name                        = var.pomi_docs_project_name
+  docs_git_repository                      = var.pomi_docs_git_repository
+  docs_domain_name                         = var.pomi_docs_domain_name
   data_api_domain_name                     = var.pomi_data_api_domain_name
   app_api_domain_name                      = var.pomi_app_api_domain_name
   keycloak_domain_name                     = var.pomi_keycloak_domain_name

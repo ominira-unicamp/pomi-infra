@@ -1,0 +1,530 @@
+---
+- name: Construir e publicar componentes do POMI
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars:
+    pomi_image_tag: "{{ lookup('ansible.builtin.pipe', 'date -u +%Y%m%d%H%M%S') }}"
+    pomi_use_existing_image: false
+    pomi_injection_dockerfile: "{{ pomi_infra_root }}/slices/pomi/docker/Dockerfile.injection"
+    pomi_backend_bake_file: "{{ pomi_infra_root }}/slices/pomi/docker/docker-bake.hcl"
+    pomi_component_input: "{{ pomi_requested_components | default(pomi_component_name | default('')) }}"
+    pomi_component_names: >-
+      {{ (pomi_component_input.split(',') if pomi_component_input is string else pomi_component_input)
+         | map('trim') | reject('equalto', '') | list }}
+    pomi_components:
+      data:
+        target: data
+        image_repository: pomi_backend_repository_url
+        image_suffix: data
+        image_variable: POMI_DATA_IMAGE
+        service: data-api
+        env_name: data
+      app:
+        target: app
+        image_repository: pomi_backend_repository_url
+        image_suffix: app
+        image_variable: POMI_APP_IMAGE
+        service: app-api
+        env_name: app
+      injection:
+        target: injection
+        image_repository: pomi_injection_repository_url
+        image_suffix: injection
+        image_variable: POMI_INJECTION_IMAGE
+        service: injection
+        env_name: injection
+      notifier:
+        target: notifier
+        image_repository: pomi_notifier_repository_url
+        image_suffix: notifier
+        image_variable: POMI_NOTIFIER_IMAGE
+        service: notifier
+        env_name: notifier
+  tasks:
+    - name: Validar os componentes solicitados
+      ansible.builtin.assert:
+        that:
+          - pomi_component_names | length > 0
+          - (pomi_component_names | difference(pomi_components.keys() | list) | length) == 0
+        fail_msg: "Informe componentes válidos separados por vírgula: data, app, injection ou notifier."
+
+    - name: Persistir entradas para o play remoto
+      ansible.builtin.set_fact:
+        pomi_deploy_component_names: "{{ pomi_component_names }}"
+        pomi_deploy_use_existing_image: "{{ pomi_use_existing_image | bool }}"
+
+    - name: Definir arquivos necessários
+      ansible.builtin.set_fact:
+        pomi_required_files: >-
+          {{ [pomi_backend_dir + '/Dockerfile', pomi_backend_bake_file] +
+             ([pomi_scrapper_dir + '/package.json', pomi_professors_scraper_dir + '/Cargo.toml', pomi_injection_dockerfile]
+              if 'injection' in pomi_component_names else []) }}
+
+    - name: Verificar os arquivos necessários
+      ansible.builtin.stat:
+        path: "{{ item }}"
+      loop: "{{ pomi_required_files }}"
+      register: pomi_component_files
+
+    - name: Exigir os arquivos necessários
+      ansible.builtin.assert:
+        that: item.stat.exists
+        fail_msg: "Arquivo necessário não encontrado: {{ item.item }}"
+      loop: "{{ pomi_component_files.results }}"
+
+    - name: Ler outputs do OpenTofu
+      ansible.builtin.command:
+        argv:
+          - tofu
+          - "-chdir={{ pomi_infra_root }}/terraform"
+          - output
+          - -raw
+          - "{{ item }}"
+      changed_when: false
+      loop:
+        - aws_region
+        - target_environment
+        - pomi_backend_repository_url
+        - pomi_injection_repository_url
+        - pomi_notifier_repository_url
+        - pomi_app_api_url
+        - pomi_keycloak_url
+        - pomi_frontend_url
+        - pomi_postgres_password_parameter_name
+        - pomi_data_admin_token_parameter_name
+        - pomi_notifier_unsubscribe_secret_parameter_name
+        - pomi_smtp_password_parameter_name
+        - pomi_openobserve_root_password_parameter_name
+        - pomi_log_level
+        - pomi_smtp_host
+        - pomi_smtp_port
+        - pomi_smtp_user
+        - pomi_smtp_from
+      register: pomi_tofu_outputs
+
+    - name: Consolidar outputs do OpenTofu
+      ansible.builtin.set_fact:
+        pomi_outputs: "{{ dict(pomi_tofu_outputs.results | map(attribute='item') | zip(pomi_tofu_outputs.results | map(attribute='stdout'))) }}"
+
+    - name: Ler segredos do Parameter Store
+      ansible.builtin.command:
+        argv:
+          - aws
+          - ssm
+          - get-parameter
+          - --name
+          - "{{ item }}"
+          - --with-decryption
+          - --query
+          - Parameter.Value
+          - --output
+          - text
+          - --region
+          - "{{ pomi_outputs.aws_region }}"
+      changed_when: false
+      loop:
+        - "{{ pomi_outputs.pomi_postgres_password_parameter_name }}"
+        - "{{ pomi_outputs.pomi_data_admin_token_parameter_name }}"
+        - "{{ pomi_outputs.pomi_notifier_unsubscribe_secret_parameter_name }}"
+        - "{{ pomi_outputs.pomi_smtp_password_parameter_name }}"
+        - "{{ pomi_outputs.pomi_openobserve_root_password_parameter_name }}"
+      register: pomi_parameters
+      no_log: true
+
+    - name: Consolidar credenciais do deploy
+      ansible.builtin.set_fact:
+        pomi_postgres_password: "{{ pomi_parameters.results[0].stdout }}"
+        pomi_data_admin_token: "{{ pomi_parameters.results[1].stdout }}"
+        pomi_notifier_unsubscribe_secret: "{{ pomi_parameters.results[2].stdout }}"
+        pomi_smtp_password: "{{ pomi_parameters.results[3].stdout }}"
+        pomi_openobserve_root_password: "{{ pomi_parameters.results[4].stdout }}"
+      no_log: true
+
+    - name: Renderizar ambientes dos componentes
+      ansible.builtin.set_fact:
+        pomi_component_envs:
+          data: |
+            NODE_ENV=production
+            NODE_OPTIONS=--max-old-space-size=160
+            PORT=3000
+            DATABASE_URL=postgresql://pomi:{{ pomi_postgres_password }}@postgres:5432/pomi?schema=public
+            CORS_ORIGIN={{ pomi_outputs.pomi_frontend_url }},{{ pomi_outputs.pomi_docs_url }},http://localhost:5174
+            POMI_DATA_ADMIN_TOKEN={{ pomi_data_admin_token }}
+            OTEL_SERVICE_NAME=pomi-data
+            OTEL_TRACES_EXPORTER=otlp
+            OTEL_METRICS_EXPORTER=otlp
+            OTEL_EXPORTER_OTLP_TRACES_ENDPOINT=http://openobserve:5080/api/default/v1/traces
+            OTEL_EXPORTER_OTLP_METRICS_ENDPOINT=http://openobserve:5080/api/default/v1/metrics
+            OTEL_EXPORTER_OTLP_HEADERS=Authorization=Basic {{ ('admin@pomi.local:' ~ pomi_openobserve_root_password) | b64encode }}
+            OTEL_TRACE_SAMPLE_RATIO=1.0
+            SERVICE_VERSION={{ pomi_image_tag }}
+            DEPLOYMENT_ENVIRONMENT_NAME={{ pomi_outputs.target_environment }}
+            CLOUD_PROVIDER=aws
+            AWS_REGION={{ pomi_outputs.aws_region }}
+          app: |
+            NODE_ENV=production
+            NODE_OPTIONS=--max-old-space-size=160
+            PORT=3001
+            DATABASE_URL=postgresql://pomi:{{ pomi_postgres_password }}@postgres:5432/pomi?schema=public
+            CORS_ORIGIN={{ pomi_outputs.pomi_frontend_url }},http://localhost:5174
+            DISABLED_AUTH=false
+            KEYCLOAK_ISSUER={{ pomi_outputs.pomi_keycloak_url }}/realms/pomi
+            KEYCLOAK_AUDIENCE=pomi-api
+            NOTIFIER_UNSUBSCRIBE_SECRET={{ pomi_notifier_unsubscribe_secret }}
+            OTEL_SERVICE_NAME=pomi-app
+            OTEL_TRACES_EXPORTER=otlp
+            OTEL_METRICS_EXPORTER=otlp
+            OTEL_EXPORTER_OTLP_TRACES_ENDPOINT=http://openobserve:5080/api/default/v1/traces
+            OTEL_EXPORTER_OTLP_METRICS_ENDPOINT=http://openobserve:5080/api/default/v1/metrics
+            OTEL_EXPORTER_OTLP_HEADERS=Authorization=Basic {{ ('admin@pomi.local:' ~ pomi_openobserve_root_password) | b64encode }}
+            OTEL_TRACE_SAMPLE_RATIO=1.0
+            SERVICE_VERSION={{ pomi_image_tag }}
+            DEPLOYMENT_ENVIRONMENT_NAME={{ pomi_outputs.target_environment }}
+            CLOUD_PROVIDER=aws
+            AWS_REGION={{ pomi_outputs.aws_region }}
+          injection: |
+            NODE_ENV=production
+            NODE_OPTIONS=--max-old-space-size=768
+            DATABASE_URL=postgresql://pomi:{{ pomi_postgres_password }}@postgres:5432/pomi?schema=public
+            LOG_LEVEL={{ pomi_outputs.pomi_log_level }}
+            OTEL_SERVICE_NAME=pomi-injection
+            OTEL_TRACES_EXPORTER=otlp
+            OTEL_METRICS_EXPORTER=otlp
+            OTEL_EXPORTER_OTLP_TRACES_ENDPOINT=http://openobserve:5080/api/default/v1/traces
+            OTEL_EXPORTER_OTLP_METRICS_ENDPOINT=http://openobserve:5080/api/default/v1/metrics
+            OTEL_EXPORTER_OTLP_HEADERS=Authorization=Basic {{ ('admin@pomi.local:' ~ pomi_openobserve_root_password) | b64encode }}
+            OTEL_TRACE_SAMPLE_RATIO=1.0
+            SERVICE_VERSION={{ pomi_image_tag }}
+            DEPLOYMENT_ENVIRONMENT_NAME={{ pomi_outputs.target_environment }}
+            CLOUD_PROVIDER=aws
+            AWS_REGION={{ pomi_outputs.aws_region }}
+          notifier: |
+            NODE_ENV=production
+            NODE_OPTIONS=--max-old-space-size=160
+            DATABASE_URL=postgresql://pomi:{{ pomi_postgres_password }}@postgres:5432/pomi?schema=public
+            POMI_APP_API_URL={{ pomi_outputs.pomi_app_api_url }}
+            POMI_FRONTEND_URL={{ pomi_outputs.pomi_frontend_url }}
+            NOTIFIER_UNSUBSCRIBE_SECRET={{ pomi_notifier_unsubscribe_secret }}
+            NOTIFIER_CRON={{ notifier_cron | default('0 */6 * * *') }}
+            NOTIFIER_POLL_INTERVAL_MS={{ notifier_poll_interval_ms | default(5000) }}
+            SMTP_HOST={{ pomi_outputs.pomi_smtp_host }}
+            SMTP_PORT={{ pomi_outputs.pomi_smtp_port }}
+            SMTP_USER={{ pomi_outputs.pomi_smtp_user }}
+            SMTP_PASS={{ pomi_smtp_password }}
+            SMTP_FROM={{ pomi_outputs.pomi_smtp_from }}
+            LOG_LEVEL={{ pomi_outputs.pomi_log_level }}
+            OTEL_SERVICE_NAME=pomi-notifier
+            OTEL_TRACES_EXPORTER=otlp
+            OTEL_METRICS_EXPORTER=otlp
+            OTEL_EXPORTER_OTLP_TRACES_ENDPOINT=http://openobserve:5080/api/default/v1/traces
+            OTEL_EXPORTER_OTLP_METRICS_ENDPOINT=http://openobserve:5080/api/default/v1/metrics
+            OTEL_EXPORTER_OTLP_HEADERS=Authorization=Basic {{ ('admin@pomi.local:' ~ pomi_openobserve_root_password) | b64encode }}
+            OTEL_TRACE_SAMPLE_RATIO=1.0
+            SERVICE_VERSION={{ pomi_image_tag }}
+            DEPLOYMENT_ENVIRONMENT_NAME={{ pomi_outputs.target_environment }}
+            CLOUD_PROVIDER=aws
+            AWS_REGION={{ pomi_outputs.aws_region }}
+      no_log: true
+
+    - name: Consolidar contexto de cada componente
+      ansible.builtin.set_fact:
+        pomi_component_contexts: >-
+          {{ pomi_component_contexts | default({}) | combine({pomi_component_name_item: {
+            'config': pomi_components[pomi_component_name_item],
+            'service_image_ref': pomi_outputs[pomi_components[pomi_component_name_item].image_repository] ~ ':' ~ pomi_image_tag ~ '-' ~ pomi_components[pomi_component_name_item].image_suffix,
+            'service_env': pomi_component_envs[pomi_component_name_item]
+          }}, recursive=True) }}
+      loop: "{{ pomi_component_names }}"
+      loop_control:
+        loop_var: pomi_component_name_item
+      no_log: true
+
+    - name: Consolidar componentes do backend
+      ansible.builtin.set_fact:
+        pomi_backend_components: "{{ pomi_component_names | select('in', ['data', 'app', 'notifier']) | list }}"
+        pomi_registry_host: "{{ pomi_outputs.pomi_backend_repository_url.split('/')[0] }}"
+        pomi_migration_image_ref: "{{ pomi_outputs.pomi_backend_repository_url }}:{{ pomi_image_tag }}-{{ 'migrate' if pomi_use_existing_image else 'migration-check' }}"
+
+    - name: Consolidar nomes dos serviços
+      ansible.builtin.set_fact:
+        pomi_service_names: "{{ pomi_service_names | default([]) + [pomi_component_contexts[pomi_component_name_item].config.service] }}"
+      loop: "{{ pomi_component_names }}"
+      loop_control:
+        loop_var: pomi_component_name_item
+
+    - name: Montar argumentos das imagens do backend
+      ansible.builtin.set_fact:
+        pomi_backend_bake_args: "{{ pomi_backend_bake_args | default([]) + ['--set', pomi_component_name_item ~ '.tags=' ~ pomi_component_contexts[pomi_component_name_item].service_image_ref] }}"
+      loop: "{{ pomi_backend_components }}"
+      loop_control:
+        loop_var: pomi_component_name_item
+
+    - name: Montar a tag da imagem de migration
+      ansible.builtin.set_fact:
+        pomi_backend_bake_args: "{{ pomi_backend_bake_args | default([]) + ['--set', 'migrate.tags=' ~ pomi_migration_image_ref] }}"
+      when: pomi_backend_components | length > 0
+
+    - name: Obter credencial temporária do ECR
+      ansible.builtin.command:
+        argv:
+          - aws
+          - ecr
+          - get-login-password
+          - --region
+          - "{{ pomi_outputs.aws_region }}"
+      changed_when: false
+      register: pomi_ecr_password
+      no_log: true
+
+    - name: Publicar imagens dos componentes
+      when: not (pomi_use_existing_image | bool)
+      block:
+        - name: Autenticar Docker local no ECR
+          ansible.builtin.command:
+            argv:
+              - docker
+              - login
+              - --username
+              - AWS
+              - --password-stdin
+              - "{{ pomi_registry_host }}"
+            stdin: "{{ pomi_ecr_password.stdout }}"
+          changed_when: true
+          no_log: true
+
+        - name: Construir imagens do backend em conjunto
+          ansible.builtin.command:
+            argv: "{{ ['docker', 'buildx', 'bake', '--load', '--file', pomi_backend_bake_file] + pomi_backend_bake_args + pomi_backend_components + (['migrate'] if pomi_backend_components | length > 0 else []) }}"
+            chdir: "{{ pomi_backend_dir }}"
+          when: pomi_backend_components | length > 0
+          changed_when: true
+
+        - name: Construir imagem da injection
+          ansible.builtin.command:
+            argv:
+              - docker
+              - build
+              - --file
+              - "{{ pomi_injection_dockerfile }}"
+              - --build-context
+              - "scrapper={{ pomi_scrapper_dir }}"
+              - --build-context
+              - "professors-scraper={{ pomi_professors_scraper_dir }}"
+              - --tag
+              - "{{ pomi_component_contexts.injection.service_image_ref }}"
+              - "{{ pomi_backend_dir }}"
+          when: "'injection' in pomi_component_names"
+          changed_when: true
+
+        - name: Publicar imagens dos serviços
+          ansible.builtin.command:
+            argv:
+              - docker
+              - push
+              - "{{ pomi_component_contexts[pomi_component_name_item].service_image_ref }}"
+          loop: "{{ pomi_component_names }}"
+          loop_control:
+            loop_var: pomi_component_name_item
+          changed_when: true
+
+        - name: Publicar imagem de migration
+          ansible.builtin.command:
+            argv:
+              - docker
+              - push
+              - "{{ pomi_migration_image_ref }}"
+          when: pomi_backend_components | length > 0
+          changed_when: true
+      always:
+        - name: Encerrar sessão local do ECR
+          ansible.builtin.command:
+            argv:
+              - docker
+              - logout
+              - "{{ pomi_registry_host }}"
+          changed_when: false
+          no_log: true
+
+- name: Verificar migrations e aplicar componentes do POMI
+  hosts: lightsail
+  become: true
+  gather_facts: false
+  vars:
+    pomi_component_names: "{{ hostvars['localhost'].pomi_deploy_component_names }}"
+    pomi_backend_components: "{{ hostvars['localhost'].pomi_backend_components }}"
+    pomi_component_contexts: "{{ hostvars['localhost'].pomi_component_contexts }}"
+    pomi_service_names: "{{ hostvars['localhost'].pomi_service_names }}"
+    pomi_migration_image_ref: "{{ hostvars['localhost'].pomi_migration_image_ref }}"
+    pomi_registry_host: "{{ hostvars['localhost'].pomi_registry_host }}"
+    pomi_registry_password: "{{ hostvars['localhost'].pomi_ecr_password.stdout }}"
+    pomi_use_existing_image: "{{ hostvars['localhost'].pomi_deploy_use_existing_image }}"
+    pomi_image_env_file: "{{ pomi_runtime_dir }}/images.env"
+  tasks:
+    - name: Autenticar temporariamente o Docker remoto no ECR
+      community.docker.docker_login:
+        registry_url: "{{ pomi_registry_host }}"
+        username: AWS
+        password: "{{ pomi_registry_password }}"
+        reauthorize: true
+      no_log: true
+
+    - name: Ler a imagem de migration instalada para rollback
+      when: pomi_use_existing_image | bool
+      ansible.builtin.command:
+        argv:
+          - sh
+          - -c
+          - "grep -E '^POMI_MIGRATE_IMAGE=' {{ pomi_image_env_file | quote }} | cut -d= -f2-"
+      register: pomi_existing_migration_image
+      changed_when: false
+      failed_when: false
+
+    - name: Reutilizar a imagem de migration instalada no rollback
+      when:
+        - pomi_use_existing_image | bool
+        - pomi_existing_migration_image.stdout | trim | length > 0
+      ansible.builtin.set_fact:
+        pomi_migration_image_ref: "{{ pomi_existing_migration_image.stdout | trim }}"
+
+    - name: Baixar as imagens dos componentes
+      community.docker.docker_image_pull:
+        name: "{{ pomi_component_contexts[pomi_component_name_item].service_image_ref }}"
+      loop: "{{ pomi_component_names }}"
+      loop_control:
+        loop_var: pomi_component_name_item
+
+    - name: Baixar a imagem candidata de migration
+      community.docker.docker_image_pull:
+        name: "{{ pomi_migration_image_ref }}"
+      when: pomi_backend_components | length > 0
+
+    - name: Verificar migrations pendentes
+      ansible.builtin.command:
+        argv:
+          - docker
+          - run
+          - --rm
+          - --network
+          - "{{ pomi_internal_network_name }}"
+          - --env-file
+          - "{{ pomi_runtime_dir }}/data.env"
+          - "{{ pomi_migration_image_ref }}"
+          - npm
+          - run
+          - prisma:status
+      when: pomi_backend_components | length > 0
+      changed_when: false
+      register: pomi_migration_status
+      failed_when: pomi_migration_status.rc != 0
+
+    - name: Atualizar os ambientes dos componentes
+      ansible.builtin.copy:
+        content: "{{ pomi_component_contexts[pomi_component_name_item].service_env | trim }}\n"
+        dest: "{{ pomi_runtime_dir }}/{{ pomi_component_contexts[pomi_component_name_item].config.env_name }}.env"
+        owner: root
+        group: root
+        mode: "0600"
+      loop: "{{ pomi_component_names }}"
+      loop_control:
+        loop_var: pomi_component_name_item
+      no_log: true
+
+    - name: Verificar caminho da configuração das injections
+      when: "'injection' in pomi_component_names"
+      ansible.builtin.stat:
+        path: "{{ pomi_root }}/injection/injections.json"
+      register: pomi_injection_config_path
+
+    - name: Remover diretório criado indevidamente para a configuração
+      when:
+        - "'injection' in pomi_component_names"
+        - pomi_injection_config_path.stat.isdir | default(false)
+      ansible.builtin.file:
+        path: "{{ pomi_root }}/injection/injections.json"
+        state: absent
+
+    - name: Instalar configuração das injections
+      when: "'injection' in pomi_component_names"
+      ansible.builtin.copy:
+        src: "{{ pomi_infra_root }}/slices/pomi/templates/injections.json"
+        dest: "{{ pomi_root }}/injection/injections.json"
+        owner: root
+        group: root
+        mode: "0644"
+
+    - name: Ler as referências de imagem atualmente ativas
+      ansible.builtin.slurp:
+        src: "{{ pomi_image_env_file }}"
+      register: pomi_existing_image_env
+      failed_when: false
+
+    - name: Consolidar referências existentes para o Compose
+      ansible.builtin.set_fact:
+        pomi_compose_images:
+          data: "{{ (pomi_existing_image_env.content | default('') | b64decode) | regex_search('(?m)^POMI_DATA_IMAGE=(.+)$', '\\1') | default('pomi-data-test:latest', true) }}"
+          app: "{{ (pomi_existing_image_env.content | default('') | b64decode) | regex_search('(?m)^POMI_APP_IMAGE=(.+)$', '\\1') | default('pomi-app-test:latest', true) }}"
+          injection: "{{ (pomi_existing_image_env.content | default('') | b64decode) | regex_search('(?m)^POMI_INJECTION_IMAGE=(.+)$', '\\1') | default('pomi-injection-test:latest', true) }}"
+          notifier: "{{ (pomi_existing_image_env.content | default('') | b64decode) | regex_search('(?m)^POMI_NOTIFIER_IMAGE=(.+)$', '\\1') | default('pomi-notifier-test:latest', true) }}"
+          migrate: "{{ (pomi_existing_image_env.content | default('') | b64decode) | regex_search('(?m)^POMI_MIGRATE_IMAGE=(.+)$', '\\1') | default('pomi-migrate-test:latest', true) }}"
+
+    - name: Selecionar as novas referências para o Compose
+      ansible.builtin.set_fact:
+        pomi_compose_images: "{{ pomi_compose_images | combine({pomi_component_name_item: pomi_component_contexts[pomi_component_name_item].service_image_ref}) }}"
+      loop: "{{ pomi_component_names }}"
+      loop_control:
+        loop_var: pomi_component_name_item
+
+    - name: Selecionar a nova referência de migration para o Compose
+      ansible.builtin.set_fact:
+        pomi_compose_images: "{{ pomi_compose_images | combine({'migrate': pomi_migration_image_ref}) }}"
+      when: pomi_backend_components | length > 0
+
+    - name: Atualizar as referências persistidas das imagens
+      ansible.builtin.lineinfile:
+        path: "{{ pomi_image_env_file }}"
+        regexp: "^{{ pomi_component_contexts[pomi_component_name_item].config.image_variable }}="
+        line: "{{ pomi_component_contexts[pomi_component_name_item].config.image_variable }}={{ pomi_component_contexts[pomi_component_name_item].service_image_ref }}"
+        create: true
+        owner: root
+        group: root
+        mode: "0640"
+      loop: "{{ pomi_component_names }}"
+      loop_control:
+        loop_var: pomi_component_name_item
+
+    - name: Atualizar a referência persistida de migration
+      ansible.builtin.lineinfile:
+        path: "{{ pomi_image_env_file }}"
+        regexp: "^POMI_MIGRATE_IMAGE="
+        line: "POMI_MIGRATE_IMAGE={{ pomi_migration_image_ref }}"
+        create: true
+        owner: root
+        group: root
+        mode: "0640"
+      when: pomi_backend_components | length > 0
+
+    - name: Atualizar a composição do POMI
+      ansible.builtin.copy:
+        src: "{{ pomi_infra_root }}/slices/pomi/compose/compose.yaml"
+        dest: "{{ pomi_compose_dir }}/pomi.yaml"
+        owner: root
+        group: root
+        mode: "0644"
+
+    - name: Aplicar os serviços solicitados em conjunto
+      ansible.builtin.command:
+        argv: "{{ ['docker', 'compose', '--file', pomi_compose_dir + '/pomi.yaml', '--profile', 'api', 'up', '--detach', '--no-deps', '--wait'] + pomi_service_names }}"
+      environment:
+        POMI_DATA_IMAGE: "{{ pomi_compose_images.data }}"
+        POMI_APP_IMAGE: "{{ pomi_compose_images.app }}"
+        POMI_MIGRATE_IMAGE: "{{ pomi_compose_images.migrate }}"
+        POMI_INJECTION_IMAGE: "{{ pomi_compose_images.injection }}"
+        POMI_NOTIFIER_IMAGE: "{{ pomi_compose_images.notifier }}"
+      changed_when: true
+
+    - name: Remover a credencial temporária do ECR remoto
+      community.docker.docker_login:
+        registry_url: "{{ pomi_registry_host }}"
+        state: absent
+      no_log: true

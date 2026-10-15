@@ -28,6 +28,20 @@ variable "frontend_url" {
   nullable = true
 }
 
+variable "docs_project_name" {
+  type    = string
+  default = "pomi-docs"
+}
+
+variable "docs_git_repository" {
+  type = string
+}
+
+variable "docs_domain_name" {
+  type    = string
+  default = "docs.pomi.ominira.dev"
+}
+
 variable "data_api_domain_name" {
   type     = string
   default  = null

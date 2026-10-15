@@ -1,10 +1,17 @@
 {
     "version": 1,
     "rootDirectory": "/usr/src/app",
+    "workflows": [
+        {
+            "name": "catalog-programs",
+            "schedule": { "cron": "0 2 1 * *" },
+            "profile": "complete"
+        }
+    ],
     "injections": [
         {
-            "name": "academic-data",
-            "description": "Caderno de horários e dados acadêmicos",
+            "name": "academic-data-snapshot",
+            "description": "Snapshot versionado de uma partição acadêmica",
             "schedule": { "cron": "0 3 * * 1" },
             "obtain": {
                 "command": "node",
@@ -12,29 +19,33 @@
                     "--import",
                     "unicamp-scrapper-cli/dist/telemetry-bootstrap.js",
                     "unicamp-scrapper-cli/dist/index.js",
-                    "caderno-horarios",
+                    "academic-data-snapshot",
                     "--year",
-                    "${POMI_CURRENT_YEAR}",
+                    "${POMI_PARTITION_YEAR}",
                     "--semester",
-                    "${POMI_CURRENT_SEMESTER}",
+                    "${POMI_PARTITION_SEMESTER}",
+                    "--institute-code",
+                    "${POMI_PARTITION_INSTITUTECODE}",
                     "--output",
-                    "${POMI_INJECTION_OUTPUT}",
+                    "${POMI_PROVIDER_OUTPUT}",
                     "--no-cache"
                 ],
                 "cwd": "scrapper-aulas",
                 "env": {},
                 "timeoutMs": 3600000
             },
-            "partitioning": { "kind": "institute" },
             "input": {
-                "directory": "data/injections/academic-data",
-                "fileName": "academic-data.json"
+                "directory": "data/snapshots/academic-data",
+                "fileName": "snapshot"
             },
+            "snapshot": { "provider": "academic-data", "partition": "partition-key" },
+            "partitioning": { "kind": "institute" },
+            "allowIssues": true,
             "options": { "databaseConcurrency": 8 }
         },
         {
-            "name": "calendar",
-            "description": "Calendário acadêmico",
+            "name": "calendar-snapshot",
+            "description": "Snapshot versionado do calendário acadêmico",
             "schedule": { "cron": "0 4 * * *" },
             "obtain": {
                 "command": "node",
@@ -42,11 +53,11 @@
                     "--import",
                     "unicamp-scrapper-cli/dist/telemetry-bootstrap.js",
                     "unicamp-scrapper-cli/dist/index.js",
-                    "calendario",
+                    "calendar-snapshot",
                     "--year",
                     "${POMI_CURRENT_YEAR}",
                     "--output",
-                    "${POMI_INJECTION_OUTPUT}",
+                    "${POMI_PROVIDER_OUTPUT}",
                     "--no-cache"
                 ],
                 "cwd": "scrapper-aulas",
@@ -54,29 +65,30 @@
                 "timeoutMs": 1800000
             },
             "input": {
-                "directory": "data/injections/calendar",
-                "fileName": "calendario.json"
+                "directory": "data/snapshots/calendar",
+                "fileName": "snapshot"
             },
+            "snapshot": { "provider": "calendar", "partition": "current-year" },
+            "allowIssues": true,
             "options": {
                 "transactionTimeout": 600000,
                 "transactionMaxWait": 60000
             }
         },
         {
-            "name": "catalogs",
-            "description": "Catálogos e currículos",
-            "schedule": { "cron": "0 2 1 * *" },
+            "name": "catalog-programs-snapshot",
+            "description": "Snapshot completo dos programas de catálogo",
             "obtain": {
                 "command": "node",
                 "args": [
                     "--import",
                     "unicamp-scrapper-cli/dist/telemetry-bootstrap.js",
                     "unicamp-scrapper-cli/dist/index.js",
-                    "catalogo-curriculos",
-                    "--first-year",
-                    "2021",
-                    "--last-year",
-                    "${POMI_CURRENT_YEAR}",
+                    "catalog-programs-snapshot",
+                    "--year",
+                    "${POMI_PARTITION_WORKFLOWYEAR}",
+                    "--profile",
+                    "${POMI_PARTITION_WORKFLOWPROFILE}",
                     "--output",
                     "${POMI_INJECTION_OUTPUT}",
                     "--no-cache"
@@ -86,19 +98,18 @@
                 "timeoutMs": 7200000
             },
             "input": {
-                "directory": "data/injections/catalogs",
-                "fileName": "catalogs.json"
+                "directory": "data/snapshots/catalog-programs",
+                "fileName": "snapshot"
             },
             "allowIssues": true,
-            "partitioning": { "kind": "year", "firstYear": 2021 },
             "options": {
                 "transactionTimeout": 600000,
                 "transactionMaxWait": 60000
             }
         },
         {
-            "name": "catalog-disciplines",
-            "description": "Disciplinas dos catálogos",
+            "name": "catalog-disciplines-snapshot",
+            "description": "Snapshot versionado das disciplinas e relações do catálogo",
             "schedule": { "cron": "0 3 1 * *" },
             "obtain": {
                 "command": "node",
@@ -106,13 +117,11 @@
                     "--import",
                     "unicamp-scrapper-cli/dist/telemetry-bootstrap.js",
                     "unicamp-scrapper-cli/dist/index.js",
-                    "catalogo-disciplinas",
-                    "--first-year",
-                    "2021",
-                    "--last-year",
+                    "catalog-disciplines-snapshot",
+                    "--year",
                     "${POMI_CURRENT_YEAR}",
                     "--output",
-                    "${POMI_INJECTION_OUTPUT}",
+                    "${POMI_PROVIDER_OUTPUT}",
                     "--no-cache"
                 ],
                 "cwd": "scrapper-aulas",
@@ -120,10 +129,11 @@
                 "timeoutMs": 7200000
             },
             "input": {
-                "directory": "data/injections/catalog-disciplines",
-                "fileName": "catalog-disciplines.json"
+                "directory": "data/snapshots/catalog-disciplines",
+                "fileName": "snapshot"
             },
-            "partitioning": { "kind": "year", "firstYear": 2021 },
+            "snapshot": { "provider": "catalog-disciplines", "partition": "current-year" },
+            "allowIssues": true,
             "options": {
                 "unitCode": "DAC",
                 "transactionTimeout": 1800000,
@@ -131,42 +141,8 @@
             }
         },
         {
-            "name": "suggestions",
-            "description": "Sugestões de currículo",
-            "schedule": { "cron": "0 4 1 * *" },
-            "obtain": {
-                "command": "node",
-                "args": [
-                    "--import",
-                    "unicamp-scrapper-cli/dist/telemetry-bootstrap.js",
-                    "unicamp-scrapper-cli/dist/index.js",
-                    "sugestao-curriculo",
-                    "--first-year",
-                    "2021",
-                    "--last-year",
-                    "${POMI_CURRENT_YEAR}",
-                    "--output",
-                    "${POMI_INJECTION_OUTPUT}",
-                    "--no-cache"
-                ],
-                "cwd": "scrapper-aulas",
-                "env": {},
-                "timeoutMs": 7200000
-            },
-            "input": {
-                "directory": "data/injections/suggestions",
-                "fileName": "suggestions.json"
-            },
-            "partitioning": { "kind": "year", "firstYear": 2021 },
-            "options": {
-                "concurrency": 4,
-                "transactionTimeout": 120000,
-                "transactionMaxWait": 60000
-            }
-        },
-        {
-            "name": "daily-menus",
-            "description": "Cardápios dos restaurantes universitários",
+            "name": "daily-menus-snapshot",
+            "description": "Snapshot versionado dos cardápios dos restaurantes universitários",
             "schedule": { "cron": "0 */6 * * *" },
             "obtain": {
                 "command": "node",
@@ -174,42 +150,13 @@
                     "--import",
                     "unicamp-scrapper-cli/dist/telemetry-bootstrap.js",
                     "unicamp-scrapper-cli/dist/index.js",
-                    "cardapios",
+                    "daily-menus-snapshot",
                     "--past-days",
                     "1",
                     "--future-days",
                     "7",
                     "--output",
-                    "${POMI_INJECTION_OUTPUT}",
-                    "--no-cache"
-                ],
-                "cwd": "scrapper-aulas",
-                "env": {},
-                "timeoutMs": 1800000
-            },
-            "input": {
-                "directory": "data/injections/daily-menus",
-                "fileName": "daily-menus.json"
-            },
-            "allowIssues": true,
-            "options": {
-                "transactionTimeout": 60000,
-                "transactionMaxWait": 10000
-            }
-        },
-        {
-            "name": "exchange-notices",
-            "description": "Editais de intercâmbio da DERI",
-            "schedule": { "cron": "30 */6 * * *" },
-            "obtain": {
-                "command": "node",
-                "args": [
-                    "--import",
-                    "unicamp-scrapper-cli/dist/telemetry-bootstrap.js",
-                    "unicamp-scrapper-cli/dist/index.js",
-                    "editais-intercambio",
-                    "--output",
-                    "${POMI_INJECTION_OUTPUT}",
+                    "${POMI_PROVIDER_OUTPUT}",
                     "--no-cache"
                 ],
                 "cwd": "scrapper-aulas",
@@ -217,8 +164,14 @@
                 "timeoutMs": 300000
             },
             "input": {
-                "directory": "data/injections/exchange-notices",
-                "fileName": "exchange-notices.json"
+                "directory": "data/snapshots/daily-menus",
+                "fileName": "snapshot"
+            },
+            "snapshot": {
+                "provider": "daily-menus",
+                "partition": "date-range",
+                "pastDays": 1,
+                "futureDays": 7
             },
             "allowIssues": true,
             "options": {
@@ -227,15 +180,49 @@
             }
         },
         {
-            "name": "professors-data-portal",
-            "description": "Perfis de professores do Portal de Dados da Unicamp",
+            "name": "exchange-notices-snapshot",
+            "description": "Snapshot versionado dos editais de intercâmbio da DERI",
+            "schedule": { "cron": "30 */6 * * *" },
+            "obtain": {
+                "command": "node",
+                "args": [
+                    "--import",
+                    "unicamp-scrapper-cli/dist/telemetry-bootstrap.js",
+                    "unicamp-scrapper-cli/dist/index.js",
+                    "exchange-notices-snapshot",
+                    "--output",
+                    "${POMI_PROVIDER_OUTPUT}",
+                    "--no-cache"
+                ],
+                "cwd": "scrapper-aulas",
+                "env": {},
+                "timeoutMs": 300000
+            },
+            "input": {
+                "directory": "data/snapshots/exchange-notices",
+                "fileName": "snapshot"
+            },
+            "snapshot": { "provider": "exchange-notices", "partition": "collection-time" },
+            "allowIssues": true,
+            "options": {
+                "transactionTimeout": 60000,
+                "transactionMaxWait": 10000
+            }
+        },
+        {
+            "name": "professors-data-portal-snapshot",
+            "description": "Snapshot versionado dos perfis de professores do Portal de Dados",
             "schedule": { "cron": "0 4 * * 1" },
             "obtain": {
                 "command": "pomi-scraper",
                 "args": [
                     "professors-data-portal",
+                    "--snapshot",
+                    "--resume",
+                    "--max-response-bytes",
+                    "33554432",
                     "--output",
-                    "${POMI_INJECTION_OUTPUT}",
+                    "${POMI_PROVIDER_OUTPUT}",
                     "--concurrency",
                     "24",
                     "--page-concurrency",
@@ -248,9 +235,10 @@
                 "timeoutMs": 7200000
             },
             "input": {
-                "directory": "data/injections/professors-data-portal",
-                "fileName": "professors-data-portal.json"
+                "directory": "data/snapshots/professors-data-portal",
+                "fileName": "snapshot"
             },
+            "snapshot": { "provider": "professors-data-portal", "partition": "collection-time" },
             "allowIssues": true,
             "options": {
                 "databaseConcurrency": 4,

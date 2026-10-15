@@ -140,6 +140,21 @@ variable "pomi_frontend_url" {
   nullable = true
 }
 
+variable "pomi_docs_project_name" {
+  type    = string
+  default = "pomi-docs"
+}
+
+variable "pomi_docs_git_repository" {
+  type    = string
+  default = "ominira-unicamp/pomi-docs"
+}
+
+variable "pomi_docs_domain_name" {
+  type    = string
+  default = "docs.pomi.ominira.dev"
+}
+
 variable "pomi_data_api_domain_name" {
   description = "Domínio público da API Data do POMI."
   type        = string

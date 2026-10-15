@@ -1,5 +1,4 @@
 ---
-- import_playbook: deploy-data.yml
-- import_playbook: deploy-app.yml
-- import_playbook: deploy-injection.yml
-- import_playbook: deploy-notifier.yml
+- import_playbook: deploy-pomi-components.yml
+  vars:
+    pomi_requested_components: data,app,injection,notifier

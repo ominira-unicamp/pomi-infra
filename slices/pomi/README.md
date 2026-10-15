@@ -9,6 +9,12 @@ O projeto Vercel do frontend recebe pelo OpenTofu as variáveis públicas
 `VITE_KEYCLOAK_CLIENT_ID`. A URL resultante também é usada pelo Ansible para
 configurar o CORS da API e os redirects do cliente público do Keycloak.
 
+O projeto Vercel `pomi-docs` também é gerenciado pela slice, com o domínio
+`docs.pomi.ominira.dev`. Previews recebem `PUBLIC_POMI_DOCS_TRY_IT=false`; apenas
+produção recebe `true`. Depois do primeiro apply, use a verificação retornada
+pelo Vercel para criar manualmente o DNS no Cloudflare e confirme a associação
+com um novo plano. A URL da documentação entra somente no CORS da API Data.
+
 Os dados permanecem em `/opt/pomi/postgres-data` quando os containers estão
 desligados. A porta do banco nunca é publicada no firewall ou no Docker.
 
@@ -59,8 +65,14 @@ worker agendado. Para enfileirar uma injection, execute no container:
 ```bash
 docker exec pomi-injection-test \
   node --import @pomi/api-core/telemetry/bootstrap \
-  packages/injection/dist/src/cli.js request academic-data all
+  packages/injection/dist/src/cli.js request calendar-snapshot all
 ```
+
+As execuções agendadas usam exclusivamente as entradas `*-snapshot`; o
+workflow `catalog-programs` é o único schedule que cria a etapa
+`catalog-programs-snapshot`. Consulte
+`pomi-backend/packages/injection/SNAPSHOT_PROTOCOLS.md` para os contratos dos
+manifestos e componentes.
 
 Para solicitar um ciclo imediato do notifier:
 

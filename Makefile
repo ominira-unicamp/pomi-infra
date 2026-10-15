@@ -5,6 +5,7 @@ TAIL ?=100
 TARGET_ENV ?=
 POMI_IMAGE_TAG ?=
 POMI_COMPONENT_IMAGE_TAG ?=
+COMPONENTS ?=
 SSH_KEY_PATH ?=.local/pomi-lightsail
 SSH_KNOWN_HOSTS ?=.local/known_hosts
 OBSERVE_LOCAL_PORT ?=5080
@@ -23,7 +24,7 @@ define require_target
 	@test "$(TARGET_ENV)" = homolog || { echo 'O ambiente develop ainda não foi provisionado.' >&2; exit 1; }
 endef
 
-.PHONY: help target-check tf-bootstrap-state tf-init-legacy tf-init tf-migrate-state tf-format tf-validate tf-plan tf-apply ansible-init reconcile-check reconcile observability-dashboards deploy-pomi deploy-migrate deploy-data deploy-app deploy-injection deploy-notifier rollback-pomi rollback-data rollback-app rollback-injection rollback-notifier redeploy-app-existing redeploy-data-existing redeploy-injection-existing redeploy-notifier-existing redeploy-existing backup-pomi stop-pomi force-stop-pomi status assess-infrastructure import-vercel-pomi-environments lightsail-host remote-bash postgres-tunnel observe-tunnel logs-pomi logs-injection logs-notifier logs-platform secrets-pomi validate-backup token token-local token-production
+.PHONY: help target-check tf-bootstrap-state tf-init-legacy tf-init tf-migrate-state tf-format tf-validate tf-plan tf-apply ansible-init reconcile-check reconcile observability-dashboards deploy-pomi deploy-components deploy-migrate deploy-data deploy-app deploy-injection deploy-notifier rollback-pomi rollback-data rollback-app rollback-injection rollback-notifier redeploy-app-existing redeploy-data-existing redeploy-injection-existing redeploy-notifier-existing redeploy-existing backup-pomi stop-pomi force-stop-pomi status assess-infrastructure import-vercel-pomi-environments lightsail-host remote-bash postgres-tunnel observe-tunnel logs-pomi logs-injection logs-notifier logs-platform secrets-pomi validate-backup token token-local token-production
 .NOTPARALLEL: redeploy-existing
 
 help:
@@ -43,6 +44,7 @@ help:
 	  '  make reconcile           Reconcilia host, Docker e plataforma' \
 	  '  make observability-dashboards Atualiza os dashboards versionados do OpenObserve' \
 	  '  make deploy-pomi         Publica e aplica a API do POMI' \
+	  '  make deploy-components COMPONENTS=data,app Publica partes em conjunto' \
 	  '  make deploy-migrate      Publica e aplica migrations do POMI' \
 	  '  make deploy-data         Publica e aplica somente a API Data' \
 	  '  make deploy-app          Publica e aplica somente a API App' \
@@ -146,6 +148,14 @@ deploy-pomi: target-check
 	  LIGHTSAIL_HOST="$$(tofu -chdir=../terraform output -raw lightsail_static_ip)" \
 	  ANSIBLE_PRIVATE_KEY_FILE="$${SSH_KEY_PATH:-../.local/pomi-lightsail}" \
 	  ansible-playbook playbooks/deploy-pomi.yml
+
+deploy-components: target-check
+	@test -n "$(COMPONENTS)" || { echo 'Informe COMPONENTS=data,app,injection ou notifier.' >&2; exit 1; }
+	@cd ansible && \
+	  if locale -a 2>/dev/null | grep -Fxq C.utf8; then export LANG=C.utf8 LC_ALL=C.utf8; fi; \
+	  LIGHTSAIL_HOST="$$(tofu -chdir=../terraform output -raw lightsail_static_ip)" \
+	  ANSIBLE_PRIVATE_KEY_FILE="$${SSH_KEY_PATH:-../.local/pomi-lightsail}" \
+	  ansible-playbook playbooks/deploy-pomi-components.yml -e "pomi_requested_components=$(COMPONENTS)"
 
 deploy-migrate: target-check
 	@cd ansible && \

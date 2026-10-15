@@ -16,6 +16,7 @@ locals {
   )
   keycloak_url = "https://${local.keycloak_hostname}"
   frontend_url = coalesce(var.frontend_url, "https://${var.frontend_project_name}.vercel.app")
+  docs_url     = "https://${var.docs_domain_name}"
   frontend_environment_variables = {
     VITE_DATA_API_URL = {
       value   = local.data_api_url
@@ -41,6 +42,26 @@ locals {
       value   = var.keycloak_client_id
       target  = ["production", "preview", "development"]
       comment = "Client público OIDC do frontend POMI"
+    }
+  }
+  docs_environment_variables = {
+    data_api_url = {
+      key     = "PUBLIC_POMI_DATA_API_URL"
+      value   = local.data_api_url
+      target  = ["production", "preview"]
+      comment = "URL pública da API Data usada pela documentação POMI"
+    }
+    try_it_production = {
+      key     = "PUBLIC_POMI_DOCS_TRY_IT"
+      value   = "true"
+      target  = ["production"]
+      comment = "Habilita requisições interativas apenas na documentação de produção"
+    }
+    try_it_preview = {
+      key     = "PUBLIC_POMI_DOCS_TRY_IT"
+      value   = "false"
+      target  = ["preview", "development"]
+      comment = "Desabilita requisições interativas fora da documentação de produção"
     }
   }
 }
@@ -75,6 +96,43 @@ resource "vercel_project_environment_variable" "frontend" {
   target     = each.value.target
   sensitive  = false
   comment    = each.value.comment
+}
+
+resource "vercel_project" "docs" {
+  name      = var.docs_project_name
+  framework = "astro"
+  team_id   = var.vercel_team_id
+
+  git_repository = {
+    type = "github"
+    repo = var.docs_git_repository
+  }
+
+  lifecycle {
+    ignore_changes = [
+      environment,
+      oidc_token_config,
+      protection_bypass_for_automation_secret,
+      vercel_authentication,
+    ]
+  }
+}
+
+resource "vercel_project_environment_variable" "docs" {
+  for_each = local.docs_environment_variables
+
+  project_id = vercel_project.docs.id
+  key        = each.value.key
+  value      = each.value.value
+  target     = each.value.target
+  sensitive  = false
+  comment    = each.value.comment
+}
+
+resource "vercel_project_domain" "docs" {
+  project_id = vercel_project.docs.id
+  domain     = var.docs_domain_name
+  team_id    = var.vercel_team_id
 }
 
 resource "aws_s3_bucket" "backups" {
@@ -148,7 +206,7 @@ resource "aws_iam_user_policy" "backup" {
       Effect   = "Allow"
       Action   = ["s3:GetBucketLocation"]
       Resource = aws_s3_bucket.backups.arn
-    }, {
+      }, {
       Effect   = "Allow"
       Action   = ["s3:GetObject", "s3:PutObject"]
       Resource = "${aws_s3_bucket.backups.arn}/postgres/*"
@@ -176,14 +234,14 @@ resource "aws_ssm_parameter" "backup_s3_secret_key" {
 
 resource "aws_s3_bucket" "openobserve_logs" {
   bucket = var.openobserve_s3_bucket_name
-  tags = merge(var.tags, { Component = "openobserve-logs" })
+  tags   = merge(var.tags, { Component = "openobserve-logs" })
 }
 
 resource "aws_s3_bucket_public_access_block" "openobserve_logs" {
-  bucket = aws_s3_bucket.openobserve_logs.id
-  block_public_acls = true
-  block_public_policy = true
-  ignore_public_acls = true
+  bucket                  = aws_s3_bucket.openobserve_logs.id
+  block_public_acls       = true
+  block_public_policy     = true
+  ignore_public_acls      = true
   restrict_public_buckets = true
 }
 
@@ -199,7 +257,7 @@ resource "aws_s3_bucket_server_side_encryption_configuration" "openobserve_logs"
 resource "aws_s3_bucket_lifecycle_configuration" "openobserve_logs" {
   bucket = aws_s3_bucket.openobserve_logs.id
   rule {
-    id = "expire-openobserve-logs"
+    id     = "expire-openobserve-logs"
     status = "Enabled"
     filter {}
     expiration { days = 14 }
@@ -226,12 +284,12 @@ resource "aws_iam_user_policy" "openobserve" {
   policy = jsonencode({
     Version = "2012-10-17"
     Statement = [{
-      Effect = "Allow"
-      Action = ["s3:ListBucket", "s3:GetBucketLocation"]
+      Effect   = "Allow"
+      Action   = ["s3:ListBucket", "s3:GetBucketLocation"]
       Resource = aws_s3_bucket.openobserve_logs.arn
-    }, {
-      Effect = "Allow"
-      Action = ["s3:GetObject", "s3:PutObject", "s3:DeleteObject"]
+      }, {
+      Effect   = "Allow"
+      Action   = ["s3:GetObject", "s3:PutObject", "s3:DeleteObject"]
       Resource = "${aws_s3_bucket.openobserve_logs.arn}/*"
     }]
   })
@@ -242,15 +300,15 @@ resource "aws_iam_access_key" "openobserve" {
 }
 
 resource "aws_ssm_parameter" "openobserve_s3_access_key" {
-  name = var.openobserve_s3_access_key_parameter_name
-  type = "SecureString"
-  value = aws_iam_access_key.openobserve.id
+  name      = var.openobserve_s3_access_key_parameter_name
+  type      = "SecureString"
+  value     = aws_iam_access_key.openobserve.id
   overwrite = true
 }
 
 resource "aws_ssm_parameter" "openobserve_s3_secret_key" {
-  name = var.openobserve_s3_secret_key_parameter_name
-  type = "SecureString"
-  value = aws_iam_access_key.openobserve.secret
+  name      = var.openobserve_s3_secret_key_parameter_name
+  type      = "SecureString"
+  value     = aws_iam_access_key.openobserve.secret
   overwrite = true
 }

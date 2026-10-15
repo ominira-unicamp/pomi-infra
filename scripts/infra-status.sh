@@ -47,7 +47,7 @@ pomi_repository="$(tf_output pomi_backend_repository_url)"
 backup_bucket="$(tf_output pomi_backup_bucket)"
 
 section "Endpoints públicos"
-curl_status "$pomi_data_api_url/public-openapi.json"
+curl_status "$pomi_data_api_url/openapi.json"
 curl_status "$pomi_app_api_url/health"
 
 section "Imagens ECR mais recentes"

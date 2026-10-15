@@ -176,6 +176,18 @@ POMI_CORS_ORIGIN="http://localhost:5174" \
   ./slices/pomi/scripts/deploy-local.sh
 ```
 
+Para publicar somente algumas partes do backend no mesmo ciclo, use o alvo
+composto. Ele compartilha a inicialização do deploy e constrói os alvos do
+backend com um único `buildx bake`:
+
+```bash
+make deploy-components TARGET_ENV=homolog COMPONENTS=injection,data
+make deploy-components TARGET_ENV=homolog COMPONENTS=data,app
+```
+
+Os atalhos `deploy-data`, `deploy-app`, `deploy-injection` e
+`deploy-notifier` continuam disponíveis para deploys individuais.
+
 O backend aceita múltiplas origens separadas por vírgula. Para configurações
 manuais, use `CORS_ORIGINS` (ou o nome legado `CORS_ORIGIN`):
 

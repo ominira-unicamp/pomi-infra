@@ -34,6 +34,14 @@ output "pomi_vercel_project_id" {
   value = module.pomi.vercel_project_id
 }
 
+output "pomi_docs_url" {
+  value = module.pomi.docs_url
+}
+
+output "pomi_docs_vercel_project_id" {
+  value = module.pomi.docs_vercel_project_id
+}
+
 output "pomi_data_api_hostname" {
   value = module.pomi.data_api_hostname
 }

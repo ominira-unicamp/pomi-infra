@@ -1,4 +1,4 @@
 ---
-- import_playbook: deploy-pomi-component.yml
+- import_playbook: deploy-pomi-components.yml
   vars:
-    pomi_component_name: app
+    pomi_requested_components: app
