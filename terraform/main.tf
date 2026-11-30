@@ -10,6 +10,10 @@ locals {
 module "platform" {
   source = "../slices/platform/terraform"
 
+  postgres_disk_size_gb = var.postgres_disk_size_gb
+  postgres_disk_name    = var.postgres_disk_name
+  instance_name         = var.lightsail_instance_name
+
   name                        = var.platform_resource_name
   aws_region                  = var.aws_region
   lightsail_availability_zone = var.lightsail_availability_zone

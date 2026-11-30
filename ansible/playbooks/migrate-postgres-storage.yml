@@ -1,0 +1,58 @@
+---
+- name: Preparar ou migrar armazenamento do PostgreSQL
+  hosts: lightsail
+  become: true
+  gather_facts: false
+  vars:
+    pomi_postgres_storage_install_only: true
+  pre_tasks:
+    - name: Validar operação explícita
+      ansible.builtin.assert:
+        that:
+          - pomi_postgres_storage_action | default('') in ['prepare', 'migrate', 'release', 'rollback', 'reconcile']
+          - not ansible_check_mode
+    - name: Instalar ferramentas de disco e cópia
+      ansible.builtin.apt:
+        name:
+          - rsync
+          - e2fsprogs
+          - util-linux
+        state: present
+  roles:
+    - postgres_storage
+  tasks:
+    - name: Exigir identificação do novo dispositivo
+      ansible.builtin.assert:
+        that:
+          - pomi_postgres_device is defined
+          - pomi_postgres_disk_name is defined
+          - pomi_postgres_disk_size_gb | default(8) | int >= 8
+      when: pomi_postgres_storage_action == 'prepare'
+    - name: Preparar disco vazio explicitamente identificado
+      ansible.builtin.command:
+        argv:
+          - /usr/local/sbin/pomi-postgres-storage
+          - prepare
+          - --device
+          - "{{ pomi_postgres_device }}"
+          - --disk-name
+          - "{{ pomi_postgres_disk_name }}"
+          - --size-gb
+          - "{{ pomi_postgres_disk_size_gb | default(8) }}"
+      when: pomi_postgres_storage_action == 'prepare'
+    - name: Executar operação no disco PostgreSQL
+      ansible.builtin.command:
+        argv:
+          - /usr/local/sbin/pomi-postgres-storage
+          - "{{ pomi_postgres_storage_action }}"
+      when: pomi_postgres_storage_action != 'prepare'
+      changed_when: pomi_postgres_storage_action != 'reconcile'
+      async: 3600
+      poll: 10
+    - name: Ativar monitoramento do disco reconciliado
+      ansible.builtin.systemd_service:
+        name: pomi-postgres-storage-monitor.timer
+        enabled: true
+        state: started
+        daemon_reload: true
+      when: pomi_postgres_storage_action == 'reconcile'

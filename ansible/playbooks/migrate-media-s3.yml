@@ -1,0 +1,92 @@
+---
+- name: Migrar o armazenamento existente de imagens para S3
+  hosts: lightsail
+  become: true
+  gather_facts: false
+  tasks:
+    - name: Ler composição instalada
+      ansible.builtin.slurp:
+        src: "{{ pomi_compose_dir }}/pomi.yaml"
+      register: pomi_current_media_compose
+      no_log: true
+
+    - name: Interpretar composição instalada
+      ansible.builtin.set_fact:
+        pomi_media_compose: "{{ pomi_current_media_compose.content | b64decode | from_yaml }}"
+      no_log: true
+
+    - name: Preparar configuração S3 do pict-rs
+      ansible.builtin.set_fact:
+        pomi_media_s3_service:
+          env_file: "{{ (pomi_media_compose.services['pict-rs'].env_file + [pomi_runtime_dir + '/pict-rs-s3.env']) | unique | list }}"
+          environment: "{{ (pomi_media_compose.services['pict-rs'].environment | dict2items | rejectattr('key', 'equalto', 'PICTRS__STORE__PATH') | items2dict) | combine({'PICTRS__STORE__TYPE': 'object_storage'}) }}"
+          networks: [media, media-egress]
+      no_log: true
+
+    - name: Montar composição candidata preservando os demais serviços
+      ansible.builtin.set_fact:
+        pomi_media_candidate: "{{ pomi_media_compose | combine({'services': {'pict-rs': pomi_media_s3_service}, 'networks': {'media-egress': {'name': 'pomi-test-media-egress'}}}, recursive=True) }}"
+      no_log: true
+
+    - name: Remover configuração de disco da composição candidata
+      ansible.builtin.set_fact:
+        pomi_media_candidate: "{{ pomi_media_candidate | combine({'services': pomi_media_candidate.services | combine({'pict-rs': pomi_media_candidate.services['pict-rs'] | combine({'environment': pomi_media_s3_service.environment})})}) }}"
+      no_log: true
+
+    - name: Salvar composição candidata
+      ansible.builtin.copy:
+        content: "{{ pomi_media_candidate | to_nice_yaml(indent=2) }}"
+        dest: "{{ pomi_compose_dir }}/pomi-media-s3-candidate.yaml"
+        owner: root
+        group: root
+        mode: "0600"
+      no_log: true
+
+    - name: Validar composição candidata antes da migração
+      ansible.builtin.command:
+        argv: [docker, compose, --env-file, "{{ pomi_runtime_dir }}/images.env", --file, "{{ pomi_compose_dir }}/pomi-media-s3-candidate.yaml", --profile, media, config, --quiet]
+      changed_when: false
+
+    - name: Criar backup coordenado antes da migração
+      ansible.builtin.command:
+        argv: [systemctl, start, pomi-postgres-backup.service]
+      changed_when: true
+
+    - name: Migrar arquivos para S3 com serviços pausados
+      ansible.builtin.command:
+        argv: ["{{ pomi_root }}/migrate-media-s3.sh"]
+      changed_when: true
+      no_log: true
+
+    - name: Aplicar composição S3 validada
+      ansible.builtin.copy:
+        content: "{{ pomi_media_candidate | to_nice_yaml(indent=2) }}"
+        dest: "{{ pomi_compose_dir }}/pomi.yaml"
+        owner: root
+        group: root
+        mode: "0644"
+        backup: true
+
+    - name: Iniciar pict-rs com armazenamento S3
+      ansible.builtin.command:
+        argv: [docker, compose, --env-file, "{{ pomi_runtime_dir }}/images.env", --file, "{{ pomi_compose_dir }}/pomi.yaml", --profile, media, up, --detach, --no-deps, --wait, pict-rs]
+      changed_when: true
+
+    - name: Reativar App API
+      ansible.builtin.command:
+        argv: [docker, start, pomi-app-api-test]
+      changed_when: true
+
+    - name: Verificar prontidão da App API
+      ansible.builtin.command:
+        argv: [docker, exec, pomi-app-api-test, node, -e, 'fetch("http://127.0.0.1:3001/ready").then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))']
+      register: pomi_media_ready
+      changed_when: false
+      retries: 12
+      delay: 2
+      until: pomi_media_ready.rc == 0
+
+    - name: Remover composição candidata após prontidão
+      ansible.builtin.file:
+        path: "{{ pomi_compose_dir }}/pomi-media-s3-candidate.yaml"
+        state: absent

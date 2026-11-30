@@ -12,3 +12,6 @@ pomi_backup_schedule: "*-*-* 05:00:00 America/Sao_Paulo"
 pomi_aws_cli_version: 2.34.32
 pomi_aws_cli_archive_checksum: ad983363b8286928b37bec605348255ddc39e73ba2e79a969ed1c034fe2dc8b3
 pomi_aws_cli_path: /usr/local/bin/aws
+pomi_media_cleanup_service_name: pomi-media-cleanup.service
+pomi_media_cleanup_timer_name: pomi-media-cleanup.timer
+pomi_media_cleanup_schedule: "*-*-* 01,07,13,19:30:00 America/Sao_Paulo"

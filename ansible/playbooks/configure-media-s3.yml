@@ -1,0 +1,75 @@
+---
+- name: Carregar configuração protegida de mídia e backup
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars:
+    pomi_infra_root: "{{ playbook_dir }}/../.."
+  tasks:
+    - name: Ler outputs do armazenamento
+      ansible.builtin.command:
+        argv: [tofu, "-chdir={{ pomi_infra_root }}/terraform", output, -raw, "{{ item }}"]
+      loop:
+        - aws_region
+        - pomi_backup_bucket
+        - pomi_backup_s3_access_key_parameter_name
+        - pomi_backup_s3_secret_key_parameter_name
+      register: pomi_storage_outputs
+      changed_when: false
+      check_mode: false
+
+    - name: Consolidar outputs do armazenamento
+      ansible.builtin.set_fact:
+        pomi_storage: "{{ dict(pomi_storage_outputs.results | map(attribute='item') | zip(pomi_storage_outputs.results | map(attribute='stdout'))) }}"
+
+    - name: Carregar configuração S3 das imagens
+      ansible.builtin.import_tasks: ../tasks/load-media-s3.yml
+      vars:
+        pomi_media_region: "{{ pomi_storage.aws_region }}"
+
+    - name: Ler credenciais protegidas de backup
+      ansible.builtin.command:
+        argv:
+          - aws
+          - ssm
+          - get-parameter
+          - --name
+          - "{{ item }}"
+          - --with-decryption
+          - --query
+          - Parameter.Value
+          - --output
+          - text
+          - --region
+          - "{{ pomi_storage.aws_region }}"
+      loop:
+        - "{{ pomi_storage.pomi_backup_s3_access_key_parameter_name }}"
+        - "{{ pomi_storage.pomi_backup_s3_secret_key_parameter_name }}"
+      register: pomi_storage_secrets
+      changed_when: false
+      check_mode: false
+      no_log: true
+
+    - name: Propagar configuração protegida de backup
+      ansible.builtin.set_fact:
+        pomi_aws_region: "{{ pomi_storage.aws_region }}"
+        pomi_backup_bucket: "{{ pomi_storage.pomi_backup_bucket }}"
+        pomi_backup_s3_access_key: "{{ pomi_storage_secrets.results[0].stdout }}"
+        pomi_backup_s3_secret_key: "{{ pomi_storage_secrets.results[1].stdout }}"
+      delegate_to: "{{ item }}"
+      delegate_facts: true
+      loop: "{{ groups['lightsail'] }}"
+      no_log: true
+
+- name: Preparar armazenamento e backup de imagens
+  hosts: lightsail
+  become: true
+  gather_facts: true
+  pre_tasks:
+    - name: Resolver estado de mídia persistido no host
+      ansible.builtin.import_tasks: ../tasks/resolve-pomi-media-state.yml
+  roles:
+    - pomi_backup
+  tasks:
+    - name: Instalar configuração S3 das imagens
+      ansible.builtin.import_tasks: ../tasks/configure-media-s3.yml

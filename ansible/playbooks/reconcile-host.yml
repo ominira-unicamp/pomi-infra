@@ -32,6 +32,11 @@
       ansible.builtin.set_fact:
         pomi_observability: "{{ dict(pomi_observability_outputs.results | map(attribute='item') | zip(pomi_observability_outputs.results | map(attribute='stdout'))) }}"
 
+    - name: Carregar armazenamento S3 das imagens
+      ansible.builtin.import_tasks: ../tasks/load-media-s3.yml
+      vars:
+        pomi_media_region: "{{ pomi_observability.aws_region }}"
+
     - name: Ler credenciais da observabilidade no Parameter Store
       ansible.builtin.command:
         argv:
@@ -89,7 +94,14 @@
   hosts: lightsail
   become: true
   gather_facts: true
+  pre_tasks:
+    - name: Resolver estado de mídia persistido no host
+      ansible.builtin.import_tasks: ../tasks/resolve-pomi-media-state.yml
   roles:
+    - postgres_storage
     - host
     - platform
     - pomi_backup
+  tasks:
+    - name: Configurar armazenamento S3 das imagens
+      ansible.builtin.import_tasks: ../tasks/configure-media-s3.yml

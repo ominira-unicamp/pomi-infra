@@ -13,6 +13,7 @@ sudo install -d -m 0750 -o root -g root /opt/pomi/caddy-data
 sudo install -d -m 0750 -o root -g root /opt/pomi/caddy-config
 sudo install -d -m 0750 -o 1000 -g 1000 /opt/pomi/data
 sudo install -d -m 0750 -o root -g root /opt/pomi/planner-test
+sudo /usr/local/sbin/pomi-postgres-storage check
 sudo install -d -m 0700 -o 70 -g 70 /opt/pomi/postgres-data
 
 if [[ ! -f /swapfile ]]; then

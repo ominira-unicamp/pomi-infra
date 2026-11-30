@@ -1,0 +1,15 @@
+---
+- name: Ler estado persistido do backup de mídia
+  ansible.builtin.slurp:
+    src: "{{ pomi_backup_environment_file | default(pomi_root ~ '/secrets/postgres-backup.env') }}"
+  register: pomi_media_backup_environment
+  changed_when: false
+  failed_when: false
+  no_log: true
+
+- name: Preservar o estado de mídia do host quando não houver escolha explícita
+  ansible.builtin.set_fact:
+    pomi_media_enabled: >-
+      {{ ((pomi_media_backup_environment.content | default('') | b64decode)
+          | regex_findall('(?m)^POMI_MEDIA_ENABLED=true$') | length) == 1 }}
+  when: pomi_media_enabled is not defined

@@ -1,0 +1,17 @@
+[Unit]
+Description=Limpeza e reconciliação de imagens do POMI
+Requires=docker.service
+After=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/flock --nonblock {{ pomi_backup_directory }}/backup.lock /usr/bin/docker compose --env-file {{ pomi_runtime_dir }}/images.env --file {{ pomi_compose_dir }}/pomi.yaml --profile media-job run --rm --no-deps media-cleanup
+User=root
+Group=root
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+ReadWritePaths={{ pomi_backup_directory }}
+UMask=0077
+TimeoutStartSec=30min

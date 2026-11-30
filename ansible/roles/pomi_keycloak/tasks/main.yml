@@ -1,4 +1,7 @@
 ---
+- name: Validar disco dedicado do PostgreSQL
+  ansible.builtin.include_tasks: "{{ pomi_infra_root }}/ansible/tasks/check-postgres-storage.yml"
+
 - name: Validar o deploy do Keycloak do POMI
   ansible.builtin.assert:
     that:

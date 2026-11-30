@@ -83,6 +83,36 @@ variable "pomi_smtp_from" {
   type = string
 }
 
+variable "pomi_keycloak_smtp_password_parameter_name" {
+  type    = string
+  default = "/pomi/planner/test/keycloak-smtp-password"
+}
+
+variable "pomi_keycloak_smtp_host" {
+  type = string
+}
+
+variable "pomi_keycloak_smtp_port" {
+  type = number
+}
+
+variable "pomi_keycloak_smtp_user" {
+  type = string
+}
+
+variable "pomi_keycloak_smtp_from" {
+  type = string
+}
+
+variable "pomi_keycloak_smtp_security" {
+  type = string
+
+  validation {
+    condition     = contains(["ssl", "starttls", "none"], var.pomi_keycloak_smtp_security)
+    error_message = "pomi_keycloak_smtp_security deve ser ssl, starttls ou none."
+  }
+}
+
 variable "pomi_log_level" {
   type    = string
   default = "info"

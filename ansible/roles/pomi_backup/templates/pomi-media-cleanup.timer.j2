@@ -1,0 +1,12 @@
+[Unit]
+Description=Agendamento da limpeza de imagens do POMI
+
+[Timer]
+OnCalendar={{ pomi_media_cleanup_schedule }}
+Persistent=true
+RandomizedDelaySec=10min
+AccuracySec=1min
+Unit={{ pomi_media_cleanup_service_name }}
+
+[Install]
+WantedBy=timers.target

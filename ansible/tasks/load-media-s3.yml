@@ -1,0 +1,45 @@
+---
+- name: Ler configuração S3 das imagens
+  ansible.builtin.command:
+    argv: [tofu, "-chdir={{ pomi_infra_root }}/terraform", output, -json, pomi_media_s3]
+  register: pomi_media_s3_output
+  changed_when: false
+  check_mode: false
+
+- name: Consolidar configuração S3 das imagens
+  ansible.builtin.set_fact:
+    pomi_media_s3: "{{ pomi_media_s3_output.stdout | from_json }}"
+
+- name: Ler credenciais de mídia no Parameter Store
+  ansible.builtin.command:
+    argv:
+      - aws
+      - ssm
+      - get-parameter
+      - --name
+      - "{{ item }}"
+      - --with-decryption
+      - --query
+      - Parameter.Value
+      - --output
+      - text
+      - --region
+      - "{{ pomi_media_region }}"
+  loop:
+    - "{{ pomi_media_s3.access_key_parameter }}"
+    - "{{ pomi_media_s3.secret_key_parameter }}"
+  register: pomi_media_s3_credentials
+  changed_when: false
+  check_mode: false
+  no_log: true
+
+- name: Propagar configuração protegida de mídia
+  ansible.builtin.set_fact:
+    pomi_media_bucket: "{{ pomi_media_s3.bucket }}"
+    pomi_media_region: "{{ pomi_media_region }}"
+    pomi_media_access_key: "{{ pomi_media_s3_credentials.results[0].stdout }}"
+    pomi_media_secret_key: "{{ pomi_media_s3_credentials.results[1].stdout }}"
+  delegate_to: "{{ item }}"
+  delegate_facts: true
+  loop: "{{ groups['lightsail'] }}"
+  no_log: true

@@ -5,6 +5,13 @@ __DATA_API_HOST__ {
 
 __APP_API_HOST__ {
     encode zstd gzip
+    @mediaUpload {
+        method POST
+        path_regexp ^/student/[0-9]+/(avatar|groups/[0-9]+/(avatar|banner))$
+    }
+    request_body @mediaUpload {
+        max_size 6MB
+    }
     reverse_proxy pomi-app-api-test:3001
 }
 

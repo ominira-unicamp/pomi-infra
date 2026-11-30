@@ -1,0 +1,8 @@
+---
+- name: Verificar armazenamento dedicado do PostgreSQL
+  ansible.builtin.command:
+    argv:
+      - /usr/local/sbin/pomi-postgres-storage
+      - check
+  changed_when: false
+  check_mode: false

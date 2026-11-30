@@ -4,8 +4,10 @@ BACKUP ?=
 TAIL ?=100
 TARGET_ENV ?=
 POMI_IMAGE_TAG ?=
+POMI_MIGRATION_WRITERS_STOPPED ?=false
 POMI_COMPONENT_IMAGE_TAG ?=
 COMPONENTS ?=
+POMI_MEDIA_ENABLED ?=
 SSH_KEY_PATH ?=.local/pomi-lightsail
 SSH_KNOWN_HOSTS ?=.local/known_hosts
 OBSERVE_LOCAL_PORT ?=5080
@@ -18,6 +20,7 @@ LIGHTSAIL_HOST_RESOLVER = ./scripts/resolve-lightsail-host.sh
 LIGHTSAIL_SSH = ssh -i "$(SSH_KEY_PATH)" -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile="$(SSH_KNOWN_HOSTS)" "ubuntu@$$($(LIGHTSAIL_HOST_RESOLVER))"
 
 BACKEND_CONFIG = backend.$(TARGET_ENV).hcl
+POMI_MEDIA_OPTION = $(if $(strip $(POMI_MEDIA_ENABLED)),-e "pomi_media_enabled=$(POMI_MEDIA_ENABLED)",)
 
 define require_target
 	@test -n "$(TARGET_ENV)" || { echo 'Informe TARGET_ENV=homolog ou TARGET_ENV=develop.' >&2; exit 1; }
@@ -42,6 +45,7 @@ help:
 	  '  make ansible-init        Instala as collections requeridas' \
 	  '  make reconcile-check     Simula a reconciliação do host' \
 	  '  make reconcile           Reconcilia host, Docker e plataforma' \
+	  '    POMI_MEDIA_ENABLED=true ativa mídia; sem opção preserva o estado do host' \
 	  '  make observability-dashboards Atualiza os dashboards versionados do OpenObserve' \
 	  '  make deploy-pomi         Publica e aplica a API do POMI' \
 	  '  make deploy-components COMPONENTS=data,app Publica partes em conjunto' \
@@ -51,6 +55,7 @@ help:
 	  '  make deploy-injection    Publica e aplica somente a injection' \
 	  '  make deploy-notifier     Publica e aplica somente o notifier' \
 	  '  make deploy-keycloak     Publica tema e configuração do Keycloak sem as APIs' \
+	  '  make configure-keycloak-smtp-secret Preenche a senha SMTP do Keycloak no SSM' \
 	  '  make rollback-pomi POMI_IMAGE_TAG=<tag>' \
 	  '  make rollback-data POMI_COMPONENT_IMAGE_TAG=<tag>' \
 	  '  make rollback-app POMI_COMPONENT_IMAGE_TAG=<tag>' \
@@ -67,6 +72,7 @@ help:
 	  '  make lightsail-host       Registra/mostra o host para uso offline' \
 	  '  make remote-bash         Abre Bash interativo na Lightsail' \
 	  '  make postgres-tunnel     Abre 127.0.0.1:5433 para o PostgreSQL' \
+	  '  make pictrs-tunnel       Abre 127.0.0.1:8081 para o pict-rs privado' \
 	  '  make observe-tunnel      Abre 127.0.0.1:5080 para o OpenObserve' \
 	  '  make logs-pomi           Acompanha logs do Compose do POMI' \
 	  '  make logs-injection      Acompanha logs da injection do POMI' \
@@ -93,6 +99,7 @@ tf-init-legacy:
 
 target-check:
 	$(require_target)
+	@test -z "$(POMI_MEDIA_ENABLED)" || test "$(POMI_MEDIA_ENABLED)" = true || test "$(POMI_MEDIA_ENABLED)" = false || { echo 'POMI_MEDIA_ENABLED deve ser true ou false.' >&2; exit 1; }
 
 tf-init:
 	@test -n "$(TARGET_ENV)" || { echo 'Informe TARGET_ENV=homolog ou TARGET_ENV=develop.' >&2; exit 1; }
@@ -126,14 +133,14 @@ reconcile-check: target-check
 	  if locale -a 2>/dev/null | grep -Fxq C.utf8; then export LANG=C.utf8 LC_ALL=C.utf8; fi; \
 	  LIGHTSAIL_HOST="$$(tofu -chdir=../terraform output -raw lightsail_static_ip)" \
 	  ANSIBLE_PRIVATE_KEY_FILE="$${SSH_KEY_PATH:-../.local/pomi-lightsail}" \
-	  ansible-playbook playbooks/reconcile-host.yml --check --diff
+	  ansible-playbook playbooks/reconcile-host.yml --check --diff $(POMI_MEDIA_OPTION)
 
 reconcile: target-check
 	@cd ansible && \
 	  if locale -a 2>/dev/null | grep -Fxq C.utf8; then export LANG=C.utf8 LC_ALL=C.utf8; fi; \
 	  LIGHTSAIL_HOST="$$(tofu -chdir=../terraform output -raw lightsail_static_ip)" \
 	  ANSIBLE_PRIVATE_KEY_FILE="$${SSH_KEY_PATH:-../.local/pomi-lightsail}" \
-	  ansible-playbook playbooks/reconcile-host.yml
+	  ansible-playbook playbooks/reconcile-host.yml $(POMI_MEDIA_OPTION)
 
 observability-dashboards: target-check
 	@cd ansible && \
@@ -147,7 +154,7 @@ deploy-pomi: target-check
 	  if locale -a 2>/dev/null | grep -Fxq C.utf8; then export LANG=C.utf8 LC_ALL=C.utf8; fi; \
 	  LIGHTSAIL_HOST="$$(tofu -chdir=../terraform output -raw lightsail_static_ip)" \
 	  ANSIBLE_PRIVATE_KEY_FILE="$${SSH_KEY_PATH:-../.local/pomi-lightsail}" \
-	  ansible-playbook playbooks/deploy-pomi.yml
+	  ansible-playbook playbooks/deploy-pomi.yml $(POMI_MEDIA_OPTION)
 
 deploy-components: target-check
 	@test -n "$(COMPONENTS)" || { echo 'Informe COMPONENTS=data,app,injection ou notifier.' >&2; exit 1; }
@@ -155,14 +162,14 @@ deploy-components: target-check
 	  if locale -a 2>/dev/null | grep -Fxq C.utf8; then export LANG=C.utf8 LC_ALL=C.utf8; fi; \
 	  LIGHTSAIL_HOST="$$(tofu -chdir=../terraform output -raw lightsail_static_ip)" \
 	  ANSIBLE_PRIVATE_KEY_FILE="$${SSH_KEY_PATH:-../.local/pomi-lightsail}" \
-	  ansible-playbook playbooks/deploy-pomi-components.yml -e "pomi_requested_components=$(COMPONENTS)"
+	  ansible-playbook playbooks/deploy-pomi-components.yml -e "pomi_requested_components=$(COMPONENTS)" $(POMI_MEDIA_OPTION)
 
 deploy-migrate: target-check
 	@cd ansible && \
 	  if locale -a 2>/dev/null | grep -Fxq C.utf8; then export LANG=C.utf8 LC_ALL=C.utf8; fi; \
 	  LIGHTSAIL_HOST="$$(tofu -chdir=../terraform output -raw lightsail_static_ip)" \
 	  ANSIBLE_PRIVATE_KEY_FILE="$${SSH_KEY_PATH:-../.local/pomi-lightsail}" \
-	  ansible-playbook playbooks/deploy-migrate.yml
+	  ansible-playbook playbooks/deploy-migrate.yml -e "pomi_migration_writers_stopped=$(POMI_MIGRATION_WRITERS_STOPPED)"
 
 deploy-data: target-check
 	@cd ansible && \
@@ -176,7 +183,7 @@ deploy-app: target-check
 	  if locale -a 2>/dev/null | grep -Fxq C.utf8; then export LANG=C.utf8 LC_ALL=C.utf8; fi; \
 	  LIGHTSAIL_HOST="$$(tofu -chdir=../terraform output -raw lightsail_static_ip)" \
 	  ANSIBLE_PRIVATE_KEY_FILE="$${SSH_KEY_PATH:-../.local/pomi-lightsail}" \
-	  ansible-playbook playbooks/deploy-app.yml
+	  ansible-playbook playbooks/deploy-app.yml $(POMI_MEDIA_OPTION)
 
 deploy-injection: target-check
 	@cd ansible && \
@@ -198,6 +205,10 @@ deploy-keycloak: target-check
 	  LIGHTSAIL_HOST="$$(tofu -chdir=../terraform output -raw lightsail_static_ip)" \
 	  ANSIBLE_PRIVATE_KEY_FILE="$${SSH_KEY_PATH:-../.local/pomi-lightsail}" \
 	  ansible-playbook playbooks/deploy-keycloak.yml
+
+.PHONY: configure-keycloak-smtp-secret
+configure-keycloak-smtp-secret:
+	@./slices/pomi/scripts/configure-keycloak-smtp-secret.sh
 
 rollback-pomi: target-check
 	@test -n "$(POMI_IMAGE_TAG)" || { echo 'Informe POMI_IMAGE_TAG=<tag>.' >&2; exit 1; }
@@ -301,6 +312,10 @@ remote-bash: target-check
 postgres-tunnel: target-check
 	@./slices/pomi/scripts/open-db-tunnel.sh
 
+.PHONY: pictrs-tunnel
+pictrs-tunnel: target-check
+	@./slices/pomi/scripts/open-pictrs-tunnel.sh
+
 observe-tunnel: target-check
 	@printf 'Túnel aberto: http://127.0.0.1:%s\n' "$(OBSERVE_LOCAL_PORT)"
 	@printf 'Mantenha este terminal aberto; pressione Ctrl+C para encerrar.\n'
@@ -354,3 +369,11 @@ token-production:
 validate-backup:
 	@test -n "$(BACKUP)" || { echo 'Informe BACKUP=s3://bucket/postgres/key.dump.' >&2; exit 1; }
 	@./slices/pomi/scripts/validate-backup.sh "$(BACKUP)"
+
+.PHONY: postgres-storage
+postgres-storage: target-check
+	@cd ansible && \
+	  export LANG=C.UTF-8 ANSIBLE_LOCAL_TEMP=/tmp; \
+	  LIGHTSAIL_HOST="$$(tofu -chdir=../terraform output -raw lightsail_static_ip)" \
+	  ANSIBLE_PRIVATE_KEY_FILE="$${SSH_KEY_PATH:-../.local/pomi-lightsail}" \
+	  ansible-playbook playbooks/migrate-postgres-storage.yml -e "pomi_postgres_storage_action=$(ACTION)" $(STORAGE_ARGS)

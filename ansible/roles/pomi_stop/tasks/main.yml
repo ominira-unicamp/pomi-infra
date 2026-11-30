@@ -20,6 +20,11 @@
     cmd: docker compose --file {{ pomi_compose_dir }}/pomi.yaml stop --timeout 30 data-api app-api
   changed_when: true
 
+- name: Parar o pict-rs do POMI
+  ansible.builtin.command:
+    cmd: docker compose --file {{ pomi_compose_dir }}/pomi.yaml --profile media stop --timeout 60 pict-rs
+  changed_when: true
+
 - name: Parar a injection do POMI
   ansible.builtin.command:
     cmd: docker compose --file {{ pomi_compose_dir }}/pomi.yaml stop --timeout 60 injection

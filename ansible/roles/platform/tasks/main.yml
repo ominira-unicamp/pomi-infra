@@ -46,7 +46,14 @@
     - "{{ pomi_root }}/openobserve-data"
     - "{{ pomi_root }}/vector-data"
     - "{{ pomi_root }}/vector"
-    - "{{ pomi_root }}/secrets"
+
+- name: Criar diretório protegido de segredos
+  ansible.builtin.file:
+    path: "{{ pomi_root }}/secrets"
+    state: directory
+    owner: root
+    group: root
+    mode: "0700"
 
 - name: Instalar configuração do Vector
   ansible.builtin.copy:

@@ -140,3 +140,28 @@
     enabled: true
     state: started
     daemon_reload: "{{ pomi_backup_service_unit.changed or pomi_backup_timer_unit.changed }}"
+
+- name: Instalar serviço de limpeza de imagens
+  ansible.builtin.template:
+    src: pomi-media-cleanup.service.j2
+    dest: "/etc/systemd/system/{{ pomi_media_cleanup_service_name }}"
+    owner: root
+    group: root
+    mode: "0644"
+  register: pomi_media_cleanup_service_unit
+
+- name: Instalar timer de limpeza de imagens
+  ansible.builtin.template:
+    src: pomi-media-cleanup.timer.j2
+    dest: "/etc/systemd/system/{{ pomi_media_cleanup_timer_name }}"
+    owner: root
+    group: root
+    mode: "0644"
+  register: pomi_media_cleanup_timer_unit
+
+- name: Ajustar timer de limpeza de imagens ao estado da mídia
+  ansible.builtin.systemd_service:
+    name: "{{ pomi_media_cleanup_timer_name }}"
+    enabled: "{{ pomi_media_enabled | bool }}"
+    state: "{{ 'started' if pomi_media_enabled | bool else 'stopped' }}"
+    daemon_reload: "{{ pomi_media_cleanup_service_unit.changed or pomi_media_cleanup_timer_unit.changed }}"

@@ -35,16 +35,34 @@
         - pomi_keycloak_url
         - pomi_keycloak_admin_password_parameter_name
         - pomi_postgres_password_parameter_name
-        - pomi_smtp_password_parameter_name
-        - pomi_smtp_host
-        - pomi_smtp_port
-        - pomi_smtp_user
-        - pomi_smtp_from
       register: pomi_keycloak_tofu_outputs
 
     - name: Consolidar os outputs do OpenTofu
       ansible.builtin.set_fact:
         pomi_keycloak_outputs: "{{ dict(pomi_keycloak_tofu_outputs.results | map(attribute='item') | zip(pomi_keycloak_tofu_outputs.results | map(attribute='stdout'))) }}"
+
+    - name: Ler a configuração SMTP exclusiva do Keycloak
+      ansible.builtin.command:
+        argv:
+          - tofu
+          - "-chdir={{ pomi_infra_root }}/terraform"
+          - console
+        stdin: >-
+          jsonencode({
+            pomi_keycloak_smtp_password_parameter_name = var.pomi_keycloak_smtp_password_parameter_name,
+            pomi_keycloak_smtp_host = var.pomi_keycloak_smtp_host,
+            pomi_keycloak_smtp_port = var.pomi_keycloak_smtp_port,
+            pomi_keycloak_smtp_user = var.pomi_keycloak_smtp_user,
+            pomi_keycloak_smtp_from = var.pomi_keycloak_smtp_from,
+            pomi_keycloak_smtp_security = var.pomi_keycloak_smtp_security
+          })
+      changed_when: false
+      register: pomi_keycloak_smtp_values
+
+    - name: Adicionar as configurações SMTP do Keycloak
+      ansible.builtin.set_fact:
+        pomi_keycloak_outputs: >-
+          {{ pomi_keycloak_outputs | combine(pomi_keycloak_smtp_values.stdout | from_json | from_json) }}
 
     - name: Validar acesso à AWS antes de ler os segredos
       ansible.builtin.command:
@@ -77,7 +95,7 @@
       loop:
         - "{{ pomi_keycloak_outputs.pomi_keycloak_admin_password_parameter_name }}"
         - "{{ pomi_keycloak_outputs.pomi_postgres_password_parameter_name }}"
-        - "{{ pomi_keycloak_outputs.pomi_smtp_password_parameter_name }}"
+        - "{{ pomi_keycloak_outputs.pomi_keycloak_smtp_password_parameter_name }}"
       register: pomi_keycloak_parameters
       no_log: true
 
@@ -95,10 +113,11 @@
           KC_BOOTSTRAP_ADMIN_USERNAME=admin
           KC_BOOTSTRAP_ADMIN_PASSWORD={{ pomi_keycloak_parameters.results[0].stdout }}
           KC_HOSTNAME={{ pomi_keycloak_outputs.pomi_keycloak_url }}
-          KEYCLOAK_SMTP_HOST={{ pomi_keycloak_outputs.pomi_smtp_host }}
-          KEYCLOAK_SMTP_PORT={{ pomi_keycloak_outputs.pomi_smtp_port }}
-          KEYCLOAK_SMTP_USER={{ pomi_keycloak_outputs.pomi_smtp_user }}
-          KEYCLOAK_SMTP_FROM={{ pomi_keycloak_outputs.pomi_smtp_from }}
+          KEYCLOAK_SMTP_HOST={{ pomi_keycloak_outputs.pomi_keycloak_smtp_host }}
+          KEYCLOAK_SMTP_PORT={{ pomi_keycloak_outputs.pomi_keycloak_smtp_port }}
+          KEYCLOAK_SMTP_USER={{ pomi_keycloak_outputs.pomi_keycloak_smtp_user }}
+          KEYCLOAK_SMTP_FROM={{ pomi_keycloak_outputs.pomi_keycloak_smtp_from }}
+          KEYCLOAK_SMTP_SECURITY={{ pomi_keycloak_outputs.pomi_keycloak_smtp_security }}
           KEYCLOAK_SMTP_PASSWORD={{ pomi_keycloak_parameters.results[2].stdout }}
           KC_HTTP_ENABLED=true
           KC_PROXY_HEADERS=xforwarded
@@ -124,7 +143,6 @@
     pomi_keycloak_env: "{{ hostvars['localhost'].pomi_keycloak_env }}"
     pomi_postgres_env: "{{ hostvars['localhost'].pomi_postgres_env }}"
   roles:
-    - platform
     - pomi_keycloak
   post_tasks:
     - name: Validar o discovery OIDC do POMI

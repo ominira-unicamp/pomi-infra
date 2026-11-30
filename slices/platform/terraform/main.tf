@@ -4,7 +4,7 @@ resource "aws_lightsail_key_pair" "deploy" {
 }
 
 resource "aws_lightsail_instance" "backend" {
-  name              = var.name
+  name              = coalesce(var.instance_name, var.name)
   availability_zone = var.lightsail_availability_zone
   blueprint_id      = var.lightsail_blueprint_id
   bundle_id         = var.lightsail_bundle_id

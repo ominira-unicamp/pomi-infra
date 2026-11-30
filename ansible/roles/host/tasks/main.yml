@@ -35,9 +35,6 @@
       owner: root
       group: root
       mode: "0750"
-      owner: root
-      group: root
-      mode: "0750"
     - path: "{{ pomi_root }}/data"
       owner: "1000"
       group: "1000"
@@ -49,6 +46,10 @@
     - path: "{{ pomi_root }}/postgres-data"
       owner: 70
       group: 70
+      mode: "0700"
+    - path: "{{ pomi_root }}/pict-rs"
+      owner: 991
+      group: 991
       mode: "0700"
 
 - name: Verificar se o swap existe

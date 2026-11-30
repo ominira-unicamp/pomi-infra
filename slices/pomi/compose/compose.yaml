@@ -2,24 +2,20 @@ name: pomi-test
 
 services:
   postgres:
-    image: postgres:18-alpine
+    image: postgres:18-alpine@sha256:d3e1620b530c944afa6e887d22eb899824da68e19c52024bf98f5220c88a65b2
     container_name: pomi-postgres-test
     restart: unless-stopped
     command:
       - -c
-      - max_connections=30
-      - -c
-      - shared_buffers=32MB
-      - -c
-      - work_mem=2MB
-      - -c
-      - maintenance_work_mem=16MB
+      - shared_buffers=512MB
     env_file:
       - /opt/pomi/planner-test/postgres.env
     volumes:
-      - /opt/pomi/postgres-data:/var/lib/postgresql
-    mem_limit: 192m
-    memswap_limit: 384m
+      - type: volume
+        source: postgres-data
+        target: /var/lib/postgresql
+        volume:
+          nocopy: true
     healthcheck:
       test:
         - CMD-SHELL
@@ -56,8 +52,6 @@ services:
     volumes:
       - /opt/pomi/keycloak-config:/opt/keycloak/config:ro
       - /opt/pomi/keycloak-theme/pomi:/opt/keycloak/themes/pomi:ro
-    mem_limit: 640m
-    memswap_limit: 1024m
     depends_on:
       keycloak-schema:
         condition: service_completed_successfully
@@ -110,8 +104,6 @@ services:
         condition: service_healthy
     env_file:
       - /opt/pomi/planner-test/data.env
-    mem_limit: 128m
-    memswap_limit: 256m
     networks:
       - internal
 
@@ -126,8 +118,6 @@ services:
         condition: service_completed_successfully
     env_file:
       - /opt/pomi/planner-test/data.env
-    mem_limit: 192m
-    memswap_limit: 384m
     healthcheck:
       test:
         - CMD
@@ -154,8 +144,6 @@ services:
         condition: service_completed_successfully
     env_file:
       - /opt/pomi/planner-test/app.env
-    mem_limit: 192m
-    memswap_limit: 384m
     healthcheck:
       test:
         - CMD
@@ -168,6 +156,73 @@ services:
     networks:
       - internal
       - edge
+      - media
+
+  pict-rs:
+    profiles:
+      - media
+    image: asonix/pictrs:0.5.24@sha256:7c1cada5566fe729c2bd3c2e2c246d3ac031d95268edeed6670a70861d905e83
+    container_name: pomi-pict-rs-test
+    restart: unless-stopped
+    user: "991:991"
+    env_file:
+      - /opt/pomi/planner-test/pict-rs.env
+      - /opt/pomi/planner-test/pict-rs-s3.env
+    environment:
+      PICTRS__SERVER__MAX_FILE_COUNT: "1"
+      PICTRS__MEDIA__MAX_FILE_SIZE: "6"
+      PICTRS__MEDIA__PROCESS_TIMEOUT: "20"
+      PICTRS__MEDIA__IMAGE__MAX_FILE_SIZE: "6"
+      PICTRS__MEDIA__IMAGE__MAX_AREA: "4000000"
+      PICTRS__MEDIA__VIDEO__ENABLE: "false"
+      PICTRS__MEDIA__ANIMATION__MAX_FRAME_COUNT: "2"
+      PICTRS__REPO__TYPE: sled
+      PICTRS__REPO__PATH: /mnt/sled-repo
+      PICTRS__STORE__TYPE: object_storage
+    volumes:
+      - /opt/pomi/pict-rs:/mnt
+    tmpfs:
+      - /tmp:size=128m,mode=1777
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 128
+    cpus: 1.0
+    healthcheck:
+      test:
+        - CMD
+        - wget
+        - --spider
+        - --quiet
+        - http://127.0.0.1:8080/healthz
+      interval: 5s
+      timeout: 3s
+      retries: 12
+      start_period: 10s
+    networks:
+      - media
+      - media-egress
+
+  media-cleanup:
+    profiles:
+      - media-job
+    image: ${POMI_APP_IMAGE:-pomi-app-test:latest}
+    restart: "no"
+    env_file:
+      - /opt/pomi/planner-test/app.env
+    command:
+      - npm
+      - run
+      - media:cleanup
+      - --workspace
+      - "@pomi/app"
+      - --
+      - --reconcile
+    networks:
+      - internal
+      - media
 
   injection:
     profiles:
@@ -207,8 +262,6 @@ services:
         condition: service_completed_successfully
     env_file:
       - /opt/pomi/planner-test/notifier.env
-    mem_limit: 192m
-    memswap_limit: 384m
     healthcheck:
       test:
         - CMD-SHELL
@@ -227,3 +280,13 @@ networks:
   internal:
     external: true
     name: pomi-test-internal
+  media:
+    name: pomi-test-media
+    internal: true
+  media-egress:
+    name: pomi-test-media-egress
+
+volumes:
+  postgres-data:
+    external: true
+    name: pomi-postgres-data

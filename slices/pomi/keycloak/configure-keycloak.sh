@@ -35,6 +35,7 @@ if "$kcadm" get "realms/$realm" --config "$config_file" >/dev/null 2>&1; then
     -s loginWithEmailAllowed=true \
     -s duplicateEmailsAllowed=false \
     -s verifyEmail=false \
+    -s resetPasswordAllowed=true \
     -s bruteForceProtected=true \
     -s rememberMe=true \
     -s accessTokenLifespan=3600 \
@@ -58,6 +59,7 @@ else
     -s loginWithEmailAllowed=true \
     -s duplicateEmailsAllowed=false \
     -s verifyEmail=false \
+    -s resetPasswordAllowed=true \
     -s bruteForceProtected=true \
     -s rememberMe=true \
     -s accessTokenLifespan=3600 \
@@ -74,17 +76,36 @@ else
 fi
 
 if [[ -n "${KEYCLOAK_SMTP_HOST:-}" ]]; then
+  case "${KEYCLOAK_SMTP_SECURITY:?KEYCLOAK_SMTP_SECURITY deve ser ssl, starttls ou none}" in
+    ssl)
+      smtp_ssl=true
+      smtp_starttls=false
+      ;;
+    starttls)
+      smtp_ssl=false
+      smtp_starttls=true
+      ;;
+    none)
+      smtp_ssl=false
+      smtp_starttls=false
+      ;;
+    *)
+      echo "KEYCLOAK_SMTP_SECURITY inválido." >&2
+      exit 1
+      ;;
+  esac
+
   "$kcadm" update "realms/$realm" \
     --config "$config_file" \
     -s "smtpServer.host=$KEYCLOAK_SMTP_HOST" \
     -s "smtpServer.port=${KEYCLOAK_SMTP_PORT:-587}" \
     -s "smtpServer.auth=true" \
-    -s "smtpServer.starttls=false" \
-    -s "smtpServer.ssl=true" \
+    -s "smtpServer.starttls=$smtp_starttls" \
+    -s "smtpServer.ssl=$smtp_ssl" \
     -s "smtpServer.user=$KEYCLOAK_SMTP_USER" \
     -s "smtpServer.password=$KEYCLOAK_SMTP_PASSWORD" \
-    -s "smtpServer.from=$KEYCLOAK_SMTP_USER" \
-    -s "smtpServer.replyTo=$KEYCLOAK_SMTP_USER"
+    -s "smtpServer.from=$KEYCLOAK_SMTP_FROM" \
+    -s "smtpServer.replyTo=$KEYCLOAK_SMTP_FROM"
 fi
 
 reconcile_client() {
@@ -112,6 +133,9 @@ reconcile_client() {
       -f "$definition"
   fi
 }
+
+"$kcadm" update users/profile --config "$config_file" -r "$realm" \
+  -f /opt/keycloak/config/user-profile.json
 
 reconcile_client pomi-api
 reconcile_client pomi-frontend

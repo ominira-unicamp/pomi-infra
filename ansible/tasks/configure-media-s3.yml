@@ -1,0 +1,23 @@
+---
+- name: Instalar configuração privada S3 do pict-rs
+  ansible.builtin.copy:
+    dest: "{{ pomi_runtime_dir }}/pict-rs-s3.env"
+    owner: root
+    group: root
+    mode: "0600"
+    content: |
+      PICTRS__STORE__ENDPOINT=https://s3.{{ pomi_media_region }}.amazonaws.com
+      PICTRS__STORE__BUCKET_NAME={{ pomi_media_bucket }}
+      PICTRS__STORE__REGION={{ pomi_media_region }}
+      PICTRS__STORE__USE_PATH_STYLE=true
+      PICTRS__STORE__ACCESS_KEY={{ pomi_media_access_key }}
+      PICTRS__STORE__SECRET_KEY={{ pomi_media_secret_key }}
+  no_log: true
+
+- name: Instalar migração de arquivos para S3
+  ansible.builtin.copy:
+    src: "{{ pomi_infra_root }}/slices/pomi/scripts/migrate-media-s3.sh"
+    dest: "{{ pomi_root }}/migrate-media-s3.sh"
+    owner: root
+    group: root
+    mode: "0700"

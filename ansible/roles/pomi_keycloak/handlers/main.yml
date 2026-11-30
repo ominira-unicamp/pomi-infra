@@ -1,0 +1,12 @@
+---
+- name: Validar a configuração do Caddy para o Keycloak
+  ansible.builtin.command:
+    cmd: docker compose --file {{ pomi_compose_dir }}/platform.yaml run --rm --no-deps caddy caddy validate --config /etc/caddy/Caddyfile
+  changed_when: false
+  listen: Reconciliar Caddy
+
+- name: Recarregar o Caddy após alterar os hostnames do Keycloak
+  ansible.builtin.command:
+    cmd: docker compose --file {{ pomi_compose_dir }}/platform.yaml exec --no-TTY caddy caddy reload --config /etc/caddy/Caddyfile
+  changed_when: true
+  listen: Reconciliar Caddy

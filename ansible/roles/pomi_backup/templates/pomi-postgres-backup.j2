@@ -19,7 +19,7 @@ for variable_name in "${required_variables[@]}"; do
   }
 done
 
-for command_name in aws base64 docker flock openssl stat; do
+for command_name in aws base64 docker flock openssl python3 stat tar; do
   command -v "$command_name" >/dev/null 2>&1 || {
     echo "Comando obrigatório não encontrado: $command_name" >&2
     exit 1
@@ -46,11 +46,56 @@ docker exec "$POMI_POSTGRES_CONTAINER" \
 
 temporary_directory="$(mktemp -d --tmpdir="$POMI_BACKUP_DIRECTORY" backup-XXXXXXXX)"
 backup_path="$temporary_directory/backup.dump"
+media_quiesced=false
+
+resume_media() {
+  if [[ "$media_quiesced" == true ]]; then
+    docker start "$POMI_PICTRS_CONTAINER" >/dev/null
+    docker start "$POMI_APP_CONTAINER" >/dev/null
+    media_quiesced=false
+  fi
+}
 
 cleanup() {
+  if [[ "$media_quiesced" == true ]]; then
+    resume_media || echo "Falha ao reiniciar App API ou pict-rs após backup." >&2
+  fi
   rm -rf "$temporary_directory"
 }
 trap cleanup EXIT
+
+if [[ "${POMI_MEDIA_ENABLED:-false}" == true ]]; then
+  for variable_name in POMI_APP_CONTAINER POMI_PICTRS_CONTAINER POMI_PICTRS_DIRECTORY; do
+    [[ -n "${!variable_name:-}" ]] || {
+      echo "Configuração ausente: $variable_name" >&2
+      exit 1
+    }
+  done
+  [[ -d "$POMI_PICTRS_DIRECTORY/sled-repo" ]] || {
+    echo "Diretórios do pict-rs não encontrados." >&2
+    exit 1
+  }
+  media_store=filesystem
+  if [[ -f "$POMI_PICTRS_DIRECTORY/s3-bucket" ]]; then
+    media_store=object_storage
+    [[ -n "${POMI_MEDIA_BUCKET:-}" && "$(cat "$POMI_PICTRS_DIRECTORY/s3-bucket")" == "$POMI_MEDIA_BUCKET" ]] || {
+      echo "Bucket de mídia divergente do repositório." >&2
+      exit 1
+    }
+  else
+    [[ -d "$POMI_PICTRS_DIRECTORY/files" ]] || exit 1
+  fi
+  for container_name in "$POMI_APP_CONTAINER" "$POMI_PICTRS_CONTAINER"; do
+    running="$(docker inspect --format '{{ '{{' }}.State.Running{{ '}}' }}' "$container_name" 2>/dev/null || true)"
+    [[ "$running" == true ]] || {
+      echo "O container $container_name não está em execução." >&2
+      exit 1
+    }
+  done
+  media_quiesced=true
+  docker stop --time 40 "$POMI_APP_CONTAINER" >/dev/null
+  docker stop --time 40 "$POMI_PICTRS_CONTAINER" >/dev/null
+fi
 
 timestamp="$(date --utc +%Y%m%dT%H%M%SZ)"
 object_date="$(date --utc +%Y/%m/%d)"
@@ -70,35 +115,90 @@ docker run --rm \
   postgres:18-alpine \
   pg_restore --list /backup/backup.dump >/dev/null
 
-local_size="$(stat --format='%s' "$backup_path")"
-local_checksum="$(openssl dgst -sha256 -binary "$backup_path" | base64 --wrap=0)"
+if [[ "${POMI_MEDIA_ENABLED:-false}" == true ]]; then
+  media_paths=(sled-repo)
+  if [[ "$media_store" == filesystem ]]; then
+    media_paths+=(files)
+  else
+    snapshot_prefix="$POMI_BACKUP_PREFIX/$object_date/$timestamp"
+    aws s3 cp --only-show-errors --recursive \
+      "s3://$POMI_MEDIA_BUCKET/" "s3://$POMI_BACKUP_BUCKET/$snapshot_prefix/media/"
+    aws s3api list-objects-v2 --bucket "$POMI_MEDIA_BUCKET" \
+      --query 'Contents[].{Key:Key,Size:Size}' --output json \
+      >"$temporary_directory/media-objects.json"
+    aws s3api list-objects-v2 --bucket "$POMI_BACKUP_BUCKET" \
+      --prefix "$snapshot_prefix/media/" --query 'Contents[].{Key:Key,Size:Size}' --output json \
+      >"$temporary_directory/media-snapshot.json"
+    python3 - "$temporary_directory" "$snapshot_prefix/media/" <<'PYTHON'
+import json
+import pathlib
+import sys
 
-aws s3api put-object \
-  --bucket "$POMI_BACKUP_BUCKET" \
-  --key "$object_key" \
-  --body "$backup_path" \
-  --server-side-encryption AES256 \
-  --checksum-algorithm SHA256 \
-  --checksum-sha256 "$local_checksum" \
-  --no-cli-pager >/dev/null
+root = pathlib.Path(sys.argv[1])
+prefix = sys.argv[2]
+source = json.loads((root / "media-objects.json").read_text()) or []
+target = json.loads((root / "media-snapshot.json").read_text()) or []
+expected = {item["Key"]: item["Size"] for item in source}
+actual = {item["Key"][len(prefix):]: item["Size"] for item in target}
+if expected != actual:
+    raise SystemExit("Snapshot S3 divergente do armazenamento de mídia")
+PYTHON
+  fi
+  tar --create --gzip --file "$temporary_directory/pict-rs.tar.gz" \
+    --directory "$POMI_PICTRS_DIRECTORY" "${media_paths[@]}"
+  [[ -s "$temporary_directory/pict-rs.tar.gz" ]] || {
+    echo "Arquivo do pict-rs está vazio." >&2
+    exit 1
+  }
+  tar --list --gzip --file "$temporary_directory/pict-rs.tar.gz" >/dev/null
+  resume_media
+fi
 
-read -r remote_size remote_checksum < <(
-  aws s3api head-object \
+upload_checked() {
+  local path="$1"
+  local key="$2"
+  local local_size local_checksum remote_size remote_checksum
+  local_size="$(stat --format='%s' "$path")"
+  local_checksum="$(openssl dgst -sha256 -binary "$path" | base64 --wrap=0)"
+  aws s3api put-object \
     --bucket "$POMI_BACKUP_BUCKET" \
-    --key "$object_key" \
-    --checksum-mode ENABLED \
-    --query '[ContentLength,ChecksumSHA256]' \
-    --output text
-)
-
-[[ "$remote_size" == "$local_size" ]] || {
-  echo "O tamanho do objeto remoto difere do dump local." >&2
-  exit 1
+    --key "$key" \
+    --body "$path" \
+    --server-side-encryption AES256 \
+    --checksum-algorithm SHA256 \
+    --checksum-sha256 "$local_checksum" \
+    --no-cli-pager >/dev/null
+  read -r remote_size remote_checksum < <(
+    aws s3api head-object \
+      --bucket "$POMI_BACKUP_BUCKET" \
+      --key "$key" \
+      --checksum-mode ENABLED \
+      --query '[ContentLength,ChecksumSHA256]' \
+      --output text
+  )
+  [[ "$remote_size" == "$local_size" && "$remote_checksum" == "$local_checksum" ]] || {
+    echo "O objeto remoto difere do arquivo local." >&2
+    exit 1
+  }
 }
 
-[[ "$remote_checksum" == "$local_checksum" ]] || {
-  echo "O checksum registrado no objeto remoto difere do dump local." >&2
-  exit 1
-}
-
-echo "Backup validado e armazenado em s3://$POMI_BACKUP_BUCKET/$object_key"
+if [[ "${POMI_MEDIA_ENABLED:-false}" == true ]]; then
+  snapshot_prefix="$POMI_BACKUP_PREFIX/$object_date/$timestamp"
+  upload_checked "$backup_path" "$snapshot_prefix/postgres.dump"
+  upload_checked "$temporary_directory/pict-rs.tar.gz" "$snapshot_prefix/pict-rs.tar.gz"
+  postgres_sha="$(openssl dgst -sha256 -r "$backup_path" | cut -d' ' -f1)"
+  pict_sha="$(openssl dgst -sha256 -r "$temporary_directory/pict-rs.tar.gz" | cut -d' ' -f1)"
+  printf '{"version":1,"timestamp":"%s","postgres":{"file":"postgres.dump","sha256":"%s"},"pictRs":{"file":"pict-rs.tar.gz","sha256":"%s"}}\n' \
+    "$timestamp" "$postgres_sha" "$pict_sha" >"$temporary_directory/manifest.json"
+  if [[ "$media_store" == object_storage ]]; then
+    upload_checked "$temporary_directory/media-objects.json" "$snapshot_prefix/media-objects.json"
+    inventory_sha="$(openssl dgst -sha256 -r "$temporary_directory/media-objects.json" | cut -d' ' -f1)"
+    printf '{"version":2,"timestamp":"%s","postgres":{"file":"postgres.dump","sha256":"%s"},"pictRs":{"file":"pict-rs.tar.gz","sha256":"%s"},"store":{"type":"object_storage","inventory":"media-objects.json","sha256":"%s","prefix":"media/"}}\n' \
+      "$timestamp" "$postgres_sha" "$pict_sha" "$inventory_sha" >"$temporary_directory/manifest.json"
+  fi
+  upload_checked "$temporary_directory/manifest.json" "$snapshot_prefix/manifest.json"
+  echo "Backup coordenado validado em s3://$POMI_BACKUP_BUCKET/$snapshot_prefix/manifest.json"
+else
+  upload_checked "$backup_path" "$object_key"
+  echo "Backup validado e armazenado em s3://$POMI_BACKUP_BUCKET/$object_key"
+fi

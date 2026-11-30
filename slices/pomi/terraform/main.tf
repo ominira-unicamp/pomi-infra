@@ -208,6 +208,13 @@ resource "aws_iam_user_policy" "backup" {
       Resource = aws_s3_bucket.backups.arn
       }, {
       Effect   = "Allow"
+      Action   = ["s3:ListBucket"]
+      Resource = aws_s3_bucket.backups.arn
+      Condition = {
+        StringLike = { "s3:prefix" = ["postgres/*"] }
+      }
+      }, {
+      Effect   = "Allow"
       Action   = ["s3:GetObject", "s3:PutObject"]
       Resource = "${aws_s3_bucket.backups.arn}/postgres/*"
     }]

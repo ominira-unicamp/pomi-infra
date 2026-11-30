@@ -116,3 +116,7 @@ output "pomi_smtp_port" { value = module.pomi.smtp_port }
 output "pomi_smtp_user" { value = module.pomi.smtp_user }
 output "pomi_smtp_from" { value = module.pomi.smtp_from }
 output "pomi_log_level" { value = module.pomi.log_level }
+
+output "pomi_media_s3" {
+  value = module.pomi.media_s3
+}

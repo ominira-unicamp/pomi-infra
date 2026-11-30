@@ -103,9 +103,39 @@
         - pomi_smtp_from
       register: pomi_tofu_outputs
 
+    - name: Ler URL da documentação para a Data API
+      ansible.builtin.command:
+        argv:
+          - tofu
+          - "-chdir={{ pomi_infra_root }}/terraform"
+          - output
+          - -json
+      register: pomi_docs_url_output
+      changed_when: false
+      when: "'data' in pomi_component_names"
+
+    - name: Avisar quando a documentação ainda não estiver no state
+      ansible.builtin.debug:
+        msg: >-
+          O state não contém pomi_docs_url. O deploy continuará sem a origem da
+          documentação no CORS. Revise e aplique o plano OpenTofu para publicar
+          esse output e repita o deploy da Data API para incluir a origem.
+      when:
+        - "'data' in pomi_component_names"
+        - "'pomi_docs_url' not in (pomi_docs_url_output.stdout | from_json)"
+
     - name: Consolidar outputs do OpenTofu
       ansible.builtin.set_fact:
-        pomi_outputs: "{{ dict(pomi_tofu_outputs.results | map(attribute='item') | zip(pomi_tofu_outputs.results | map(attribute='stdout'))) }}"
+        pomi_outputs: >-
+          {{ dict(pomi_tofu_outputs.results | map(attribute='item') | zip(pomi_tofu_outputs.results | map(attribute='stdout')))
+             | combine({'pomi_docs_url': (pomi_docs_url_output.stdout | default('{}') | from_json)
+                 .get('pomi_docs_url', {}).get('value', '')}) }}
+
+    - name: Carregar armazenamento S3 das imagens
+      ansible.builtin.import_tasks: ../tasks/load-media-s3.yml
+      vars:
+        pomi_media_region: "{{ pomi_outputs.aws_region }}"
+      when: "'app' in pomi_component_names"
 
     - name: Ler segredos do Parameter Store
       ansible.builtin.command:
@@ -146,10 +176,9 @@
         pomi_component_envs:
           data: |
             NODE_ENV=production
-            NODE_OPTIONS=--max-old-space-size=160
             PORT=3000
             DATABASE_URL=postgresql://pomi:{{ pomi_postgres_password }}@postgres:5432/pomi?schema=public
-            CORS_ORIGIN={{ pomi_outputs.pomi_frontend_url }},{{ pomi_outputs.pomi_docs_url }},http://localhost:5174
+            CORS_ORIGIN={{ [pomi_outputs.pomi_frontend_url, pomi_outputs.pomi_docs_url, 'http://localhost:5174'] | reject('equalto', '') | join(',') }}
             POMI_DATA_ADMIN_TOKEN={{ pomi_data_admin_token }}
             OTEL_SERVICE_NAME=pomi-data
             OTEL_TRACES_EXPORTER=otlp
@@ -361,6 +390,48 @@
     pomi_use_existing_image: "{{ hostvars['localhost'].pomi_deploy_use_existing_image }}"
     pomi_image_env_file: "{{ pomi_runtime_dir }}/images.env"
   tasks:
+    - name: Validar disco antes de operar o PostgreSQL
+      ansible.builtin.import_tasks: ../tasks/check-postgres-storage.yml
+
+    - name: Resolver estado de mídia persistido no host
+      ansible.builtin.import_tasks: ../tasks/resolve-pomi-media-state.yml
+
+    - name: Exigir backup coordenado antes do deploy de mídia
+      ansible.builtin.assert:
+        that:
+          - >-
+            ((pomi_media_backup_environment.content | default('') | b64decode)
+             | regex_findall('(?m)^POMI_MEDIA_ENABLED=true$') | length) == 1
+        fail_msg: Ative o backup coordenado com reconcile antes do deploy da App API com mídia.
+        quiet: true
+      when:
+        - "'app' in pomi_component_names"
+        - pomi_media_enabled | bool
+
+    - name: Exigir timer de backup habilitado antes do deploy de mídia
+      ansible.builtin.command:
+        argv:
+          - systemctl
+          - is-enabled
+          - --quiet
+          - "{{ pomi_backup_timer_name | default('pomi-postgres-backup.timer') }}"
+      changed_when: false
+      when:
+        - "'app' in pomi_component_names"
+        - pomi_media_enabled | bool
+
+    - name: Exigir timer de backup ativo antes do deploy de mídia
+      ansible.builtin.command:
+        argv:
+          - systemctl
+          - is-active
+          - --quiet
+          - "{{ pomi_backup_timer_name | default('pomi-postgres-backup.timer') }}"
+      changed_when: false
+      when:
+        - "'app' in pomi_component_names"
+        - pomi_media_enabled | bool
+
     - name: Autenticar temporariamente o Docker remoto no ECR
       community.docker.docker_login:
         registry_url: "{{ pomi_registry_host }}"
@@ -418,6 +489,104 @@
       register: pomi_migration_status
       failed_when: pomi_migration_status.rc != 0
 
+    - name: Preparar diretório privado do pict-rs
+      when: "'app' in pomi_component_names"
+      ansible.builtin.file:
+        path: "{{ pomi_root }}/pict-rs"
+        state: directory
+        owner: 991
+        group: 991
+        mode: "0700"
+
+    - name: Configurar armazenamento S3 das imagens
+      ansible.builtin.import_tasks: ../tasks/configure-media-s3.yml
+      when: "'app' in pomi_component_names"
+
+    - name: Verificar repositório existente do pict-rs
+      ansible.builtin.stat:
+        path: "{{ pomi_root }}/pict-rs/sled-repo"
+      register: pomi_existing_media_repo
+      when: "'app' in pomi_component_names"
+
+    - name: Ler marcador de armazenamento S3
+      ansible.builtin.command:
+        argv: [cat, "{{ pomi_root }}/pict-rs/s3-bucket"]
+      register: pomi_media_store_marker
+      changed_when: false
+      failed_when: false
+      when: "'app' in pomi_component_names"
+
+    - name: Exigir migração das imagens existentes antes de iniciar S3
+      ansible.builtin.assert:
+        that:
+          - not pomi_existing_media_repo.stat.exists or pomi_media_store_marker.stdout == pomi_media_bucket
+        fail_msg: Execute a migração documentada migrate-media-s3.sh antes de trocar o armazenamento existente para S3.
+      when:
+        - "'app' in pomi_component_names"
+        - pomi_media_enabled | bool
+
+    - name: Registrar bucket de instalações novas
+      ansible.builtin.copy:
+        content: "{{ pomi_media_bucket }}\n"
+        dest: "{{ pomi_root }}/pict-rs/s3-bucket"
+        owner: root
+        group: root
+        mode: "0600"
+      when:
+        - "'app' in pomi_component_names"
+        - not pomi_existing_media_repo.stat.exists
+
+    - name: Verificar chave administrativa do pict-rs
+      when: "'app' in pomi_component_names"
+      ansible.builtin.stat:
+        path: "{{ pomi_runtime_dir }}/pict-rs.env"
+      register: pomi_pictrs_env_file
+
+    - name: Gerar chave administrativa do pict-rs
+      when:
+        - "'app' in pomi_component_names"
+        - not pomi_pictrs_env_file.stat.exists
+      ansible.builtin.command:
+        argv:
+          - openssl
+          - rand
+          - -hex
+          - "32"
+      register: pomi_pictrs_generated_key
+      no_log: true
+
+    - name: Guardar chave administrativa do pict-rs
+      when:
+        - "'app' in pomi_component_names"
+        - not pomi_pictrs_env_file.stat.exists
+      ansible.builtin.copy:
+        content: "PICTRS__SERVER__API_KEY={{ pomi_pictrs_generated_key.stdout }}\n"
+        dest: "{{ pomi_runtime_dir }}/pict-rs.env"
+        owner: root
+        group: root
+        mode: "0600"
+      no_log: true
+
+    - name: Ler chave administrativa do pict-rs
+      when: "'app' in pomi_component_names"
+      ansible.builtin.slurp:
+        src: "{{ pomi_runtime_dir }}/pict-rs.env"
+      register: pomi_pictrs_env_content
+      no_log: true
+
+    - name: Validar chave administrativa do pict-rs
+      when: "'app' in pomi_component_names"
+      ansible.builtin.assert:
+        that:
+          - (pomi_pictrs_env_content.content | b64decode | regex_findall('(?m)^PICTRS__SERVER__API_KEY=([0-9a-f]{64})$') | length) == 1
+      no_log: true
+
+    - name: Disponibilizar chave administrativa ao deploy da App API
+      when: "'app' in pomi_component_names"
+      ansible.builtin.set_fact:
+        pomi_pictrs_api_key: "{{ (pomi_pictrs_env_content.content | b64decode | regex_findall('(?m)^PICTRS__SERVER__API_KEY=([0-9a-f]{64})$'))[0] }}"
+      no_log: true
+
     - name: Atualizar os ambientes dos componentes
       ansible.builtin.copy:
         content: "{{ pomi_component_contexts[pomi_component_name_item].service_env | trim }}\n"
@@ -428,6 +597,27 @@
       loop: "{{ pomi_component_names }}"
       loop_control:
         loop_var: pomi_component_name_item
+      no_log: true
+
+    - name: Configurar URL interna do pict-rs na App API
+      when:
+        - "'app' in pomi_component_names"
+        - pomi_media_enabled | default(false) | bool
+      ansible.builtin.lineinfile:
+        path: "{{ pomi_runtime_dir }}/app.env"
+        regexp: '^PICTRS_URL='
+        line: 'PICTRS_URL=http://pict-rs:8080'
+        mode: "0600"
+
+    - name: Configurar chave administrativa do pict-rs na App API
+      when:
+        - "'app' in pomi_component_names"
+        - pomi_media_enabled | default(false) | bool
+      ansible.builtin.lineinfile:
+        path: "{{ pomi_runtime_dir }}/app.env"
+        regexp: '^PICTRS_API_KEY='
+        line: "PICTRS_API_KEY={{ pomi_pictrs_api_key }}"
+        mode: "0600"
       no_log: true
 
     - name: Verificar caminho da configuração das injections
@@ -511,6 +701,25 @@
         owner: root
         group: root
         mode: "0644"
+
+    - name: Iniciar pict-rs antes da App API
+      when:
+        - "'app' in pomi_component_names"
+        - pomi_media_enabled | default(false) | bool
+      ansible.builtin.command:
+        argv:
+          - docker
+          - compose
+          - --file
+          - "{{ pomi_compose_dir }}/pomi.yaml"
+          - --profile
+          - media
+          - up
+          - --detach
+          - --no-deps
+          - --wait
+          - pict-rs
+      changed_when: true
 
     - name: Aplicar os serviços solicitados em conjunto
       ansible.builtin.command:

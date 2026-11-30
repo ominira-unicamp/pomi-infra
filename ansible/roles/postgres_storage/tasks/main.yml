@@ -1,0 +1,74 @@
+---
+- name: Criar diretório das ferramentas do PostgreSQL
+  ansible.builtin.file:
+    path: /usr/local/lib/pomi
+    state: directory
+    mode: "0755"
+
+- name: Instalar gerenciador do disco PostgreSQL
+  ansible.builtin.copy:
+    src: "{{ pomi_infra_root }}/slices/pomi/scripts/postgres-storage.py"
+    dest: /usr/local/sbin/pomi-postgres-storage
+    owner: root
+    group: root
+    mode: "0750"
+
+- name: Instalar validador de backup
+  ansible.builtin.copy:
+    src: "{{ pomi_infra_root }}/slices/pomi/scripts/validate-backup.sh"
+    dest: /usr/local/lib/pomi/validate-backup.sh
+    owner: root
+    group: root
+    mode: "0750"
+
+- name: Instalar composição candidata com disco dedicado
+  ansible.builtin.copy:
+    src: "{{ pomi_infra_root }}/slices/pomi/compose/compose.yaml"
+    dest: /usr/local/lib/pomi/pomi-dedicated.yaml
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Reconciliar disco já migrado
+  ansible.builtin.command:
+    argv:
+      - /usr/local/sbin/pomi-postgres-storage
+      - reconcile
+  changed_when: false
+  when: not (pomi_postgres_storage_install_only | default(false) | bool)
+
+- name: Instalar serviço de monitoramento do disco
+  ansible.builtin.copy:
+    dest: /etc/systemd/system/pomi-postgres-storage-monitor.service
+    mode: "0644"
+    content: |
+      [Unit]
+      Description=Capacidade e disponibilidade do disco PostgreSQL
+      After=docker.service
+      [Service]
+      Type=oneshot
+      ExecStart=/usr/local/sbin/pomi-postgres-storage monitor
+      SuccessExitStatus=1
+  register: pomi_storage_monitor_service
+
+- name: Instalar timer de monitoramento do disco
+  ansible.builtin.copy:
+    dest: /etc/systemd/system/pomi-postgres-storage-monitor.timer
+    mode: "0644"
+    content: |
+      [Unit]
+      Description=Monitorar disco PostgreSQL a cada cinco minutos
+      [Timer]
+      OnBootSec=2min
+      OnUnitActiveSec=5min
+      [Install]
+      WantedBy=timers.target
+  register: pomi_storage_monitor_timer
+
+- name: Ativar monitoramento após a migração
+  ansible.builtin.systemd_service:
+    name: pomi-postgres-storage-monitor.timer
+    enabled: true
+    state: started
+    daemon_reload: "{{ pomi_storage_monitor_service.changed or pomi_storage_monitor_timer.changed }}"
+  when: not (pomi_postgres_storage_install_only | default(false) | bool)

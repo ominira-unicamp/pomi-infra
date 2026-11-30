@@ -97,6 +97,9 @@
     pomi_registry_password: "{{ hostvars['localhost'].pomi_ecr_password.stdout }}"
     pomi_image_env_file: "{{ pomi_runtime_dir }}/images.env"
   tasks:
+    - name: Validar disco antes de operar o PostgreSQL
+      ansible.builtin.import_tasks: ../tasks/check-postgres-storage.yml
+
     - name: Autenticar temporariamente o Docker remoto no ECR
       community.docker.docker_login:
         registry_url: "{{ pomi_registry_host }}"
@@ -109,6 +112,22 @@
       community.docker.docker_image_pull:
         name: "{{ pomi_migration_image_ref }}"
 
+    - name: Verificar escritores antes da migração com confirmação explícita
+      when: pomi_migration_writers_stopped | default(false) | bool
+      ansible.builtin.command:
+        argv:
+          - docker
+          - ps
+          - --filter
+          - label=com.docker.compose.project=pomi-test
+          - --format
+          - '{{ "{{" }}.Label "com.docker.compose.service"{{ "}}" }}'
+      register: pomi_migration_running_services
+      changed_when: false
+      failed_when: >-
+        pomi_migration_running_services.rc != 0 or
+        (pomi_migration_running_services.stdout_lines | intersect(['data-api', 'app-api', 'injection', 'notifier']) | length > 0)
+
     - name: Aplicar migrations
       ansible.builtin.command:
         argv:
@@ -119,6 +138,8 @@
           - "{{ pomi_internal_network_name }}"
           - --env-file
           - "{{ pomi_runtime_dir }}/data.env"
+          - --env
+          - "POMI_AUTHUSER_WRITERS_STOPPED={{ '1' if pomi_migration_writers_stopped | default(false) | bool else '0' }}"
           - "{{ pomi_migration_image_ref }}"
       changed_when: true
 

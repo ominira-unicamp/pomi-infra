@@ -21,6 +21,8 @@ cleanup() {
 }
 trap cleanup EXIT
 
+sudo /usr/local/sbin/pomi-postgres-storage check
+
 bash /tmp/prepare-shared-host.sh
 
 sudo install -m 0600 -o root -g root /tmp/pomi-data.env /opt/pomi/planner-test/data.env

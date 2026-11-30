@@ -93,3 +93,28 @@ backup válido.
 Os scripts `slices/pomi/scripts/deploy-local.sh` e `stop-local.sh` permanecem
 como atalhos compatíveis para esses playbooks; não contêm mais build, SSH, SCP
 ou manipulação remota de Docker.
+
+## Migrations com backfill de identidade
+
+A limpeza de identidade exige parar `data-api`, `app-api`, `injection` e `notifier`,
+suspender os agendamentos que possam escrever ou reiniciar esses serviços e
+confirmar um backup restaurável antes de aplicar o schema. PostgreSQL, Keycloak
+e pict-rs podem permanecer ativos. A variável de confirmação não para serviços.
+
+Após a parada efetiva, executar pela raiz de `pomi-infra`:
+
+```bash
+make deploy-migrate TARGET_ENV=homolog POMI_MIGRATION_WRITERS_STOPPED=true
+```
+
+O playbook verifica que os escritores do projeto Compose não estão ativos e
+repassa `POMI_AUTHUSER_WRITERS_STOPPED=1` ao executor. Sem a opção, o executor
+continua bloqueando essa migração em banco populado. Usar `npm run prisma:deploy`
+na imagem de migration; não substituir por `prisma migrate deploy`, que pula
+a conversão de grants entre expansão e contração.
+
+Depois, atualizar em conjunto os componentes que compartilham Prisma e reativar
+os agendamentos suspensos. Após remover aliases, o binário anterior não é
+compatível com o schema novo; rollback exige restauração ou correção progressiva.
+O contexto `pomi_scrapper_dir` da injection aponta para `../unicamp-crawler`,
+que conserva os workspaces `unicamp-scrapper-lib` e `unicamp-scrapper-cli`.
